@@ -1,0 +1,34 @@
+{
+  "name": "@openpayfit/api",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contrats": "./src/contrats.ts"
+  },
+  "scripts": {
+    "dev": "tsx watch src/serveur.ts",
+    "build": "esbuild src/serveur.ts --bundle --platform=node --format=esm --target=node22 --packages=external --alias:@openpayfit/paie=../../packages/paie/src/index.ts --outfile=dist/serveur.js",
+    "start": "node dist/serveur.js",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@openpayfit/paie": "*",
+    "better-sqlite3": "^12.4.1",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.0.0",
+    "helmet": "^8.1.0",
+    "kysely": "^0.29.0",
+    "pdfkit": "^0.17.2",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/express": "^5.0.3",
+    "@types/pdfkit": "^0.17.3",
+    "@types/supertest": "^6.0.3",
+    "esbuild": "^0.28.0",
+    "supertest": "^7.1.4",
+    "tsx": "^4.20.0"
+  }
+}
