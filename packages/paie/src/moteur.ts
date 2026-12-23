@@ -1,4 +1,6 @@
 import { baremePour } from './baremes';
+import { acquerirConges, CONGES_VIDES, indemniserConges, ouvrirPeriode } from './conges';
+import type { IndemniteConges } from './conges';
 import { ErreurPaie } from './erreurs';
 import type { Bareme } from './baremes/types';
 import { appliquerTaux, arrondir, borner, proratiser } from './montants';
@@ -101,7 +103,10 @@ function cotisation(
   };
 }
 
-function calculerRemuneration(entree: EntreePaie): LigneRemuneration[] {
+function calculerRemuneration(
+  entree: EntreePaie,
+  indemnites: IndemniteConges[],
+): LigneRemuneration[] {
   const lignes: LigneRemuneration[] = [
     {
       libelle: 'Salaire de base',
@@ -133,6 +138,24 @@ function calculerRemuneration(entree: EntreePaie): LigneRemuneration[] {
       ),
     });
   }
+  const jour = (iso: string) => iso.slice(5).split('-').reverse().join('/');
+  for (const { prise, maintien, montant } of indemnites) {
+    const dates = `du ${jour(prise.debut)} au ${jour(prise.fin)}`;
+    lignes.push(
+      {
+        libelle: `Absence pour congés payés ${dates} (${prise.jours / 100} j)`,
+        quantite: null,
+        tauxHoraire: null,
+        montant: -maintien,
+      },
+      {
+        libelle: `Indemnité de congés payés ${dates}`,
+        quantite: null,
+        tauxHoraire: null,
+        montant,
+      },
+    );
+  }
   for (const prime of entree.primes) {
     lignes.push({
       libelle: prime.libelle,
@@ -151,6 +174,11 @@ function verifier(entree: EntreePaie): void {
     throw new ErreurPaie(
       'Les heures d’absence doivent être comprises entre 0 et la durée mensuelle.',
     );
+  }
+  for (const prise of entree.conges ?? []) {
+    if (prise.jours <= 0 || prise.fin < prise.debut) {
+      throw new ErreurPaie('Un congé comporte au moins un jour, et finit après son début.');
+    }
   }
   for (const { heures, majoration } of entree.heuresMajorees ?? []) {
     if (heures <= 0) throw new ErreurPaie('Un nombre d’heures majorées doit être positif.');
@@ -458,7 +486,13 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
   const bareme = baremePour(entree.periode);
   const avant = entree.cumulsAnterieurs;
 
-  const remuneration = calculerRemuneration(entree);
+  const congesOuverts = ouvrirPeriode(
+    bareme,
+    entree.periode,
+    entree.congesAnterieurs ?? CONGES_VIDES,
+  );
+  const prises = indemniserConges(bareme, entree.salaireBase, congesOuverts, entree.conges ?? []);
+  const remuneration = calculerRemuneration(entree, prises.indemnites);
   const brut = somme(remuneration.map((ligne) => ligne.montant));
   if (brut < 0) throw new ErreurPaie('La rémunération brute du mois ne peut pas être négative.');
 
@@ -542,7 +576,31 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
   apres.impot = avant.impot + montantImpot;
   apres.netExonere = (avant.netExonere ?? 0) + netExonere;
 
+  // Un mois sans aucune heure payée n'ouvre pas de droit ; sinon le mois compte en entier.
+  const compteurs = acquerirConges(bareme, prises.conges, brut, heuresRemunerees > 0);
+
   const avertissements: string[] = [];
+  const anterieurs = entree.congesAnterieurs ?? CONGES_VIDES;
+  if (congesOuverts.reliquat > anterieurs.reliquat) {
+    avertissements.push(
+      `${(congesOuverts.reliquat - anterieurs.reliquat) / 100} jour(s) de congés de la période close n’ont pas été pris : ils sont reportés. Vérifiez que ce report est bien convenu avec le salarié.`,
+    );
+  }
+  if (entree.heuresAbsence > 0 && heuresRemunerees > 0) {
+    avertissements.push(
+      'Le mois ouvre droit à 2,5 jours de congés malgré l’absence non rémunérée : c’est le décompte le plus favorable au salarié.',
+    );
+  }
+  if (prises.depassement > 0) {
+    avertissements.push(
+      `Congés pris au-delà des droits : ${prises.depassement / 100} jour(s) de plus que le solde.`,
+    );
+  }
+  if (prises.indemnites.some((indemnite) => indemnite.dixieme > indemnite.maintien)) {
+    avertissements.push(
+      'L’indemnité de congés payés est calculée au dixième, plus favorable que le maintien du salaire.',
+    );
+  }
   if (brut < smicMensuel(bareme.smicHoraire)) {
     avertissements.push('La rémunération brute est inférieure au Smic pour la durée rémunérée.');
   }
@@ -602,6 +660,7 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
     }),
     totalVerseEmployeur: brut + totalPatronal - allegements + totalRemboursements,
     cumuls: apres,
+    conges: { compteurs, indemnites: prises.indemnites },
     avertissements,
   };
 }

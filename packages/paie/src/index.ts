@@ -1,3 +1,4 @@
+export * from './conges';
 export * from './montants';
 export * from './periode';
 export * from './types';

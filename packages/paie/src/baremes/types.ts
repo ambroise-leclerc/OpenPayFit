@@ -75,6 +75,18 @@ export interface Bareme {
     plafondExonerationBrut: Centimes;
   };
 
+  /** Congés payés : jours ouvrables en centièmes de jour (C. trav. L. 3141-3 et suivants). */
+  conges: {
+    acquisitionMensuelle: number;
+    plafondAnnuel: number;
+    /** Nombre moyen de jours ouvrables d'un mois, pour valoriser un jour de congé au maintien. */
+    joursOuvrablesParMois: number;
+    /** Part de la rémunération de référence due au titre de la règle du dixième. */
+    dixieme: Taux;
+    /** Mois où s'ouvre la période de référence (juin, à défaut d'accord). */
+    moisDebutReference: number;
+  };
+
   /**
    * Grille du taux neutre de prélèvement à la source (métropole, base mensuelle) :
    * le taux s'applique tant que le net imposable est strictement inférieur à `jusqua`.
