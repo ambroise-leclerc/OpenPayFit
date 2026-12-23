@@ -1,0 +1,276 @@
+.bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1.25rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    transform 0.1s;
+}
+
+.bouton:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.bouton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.principal {
+  background: var(--accent);
+  color: #fff;
+}
+
+.principal:hover:not(:disabled) {
+  background: var(--accent-vif);
+}
+
+.secondaire {
+  background: var(--surface);
+  border-color: var(--trait-fort);
+  color: var(--encre);
+}
+
+.secondaire:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.discret {
+  padding-inline: 0.5rem;
+  background: none;
+  color: var(--accent);
+}
+
+.discret:hover:not(:disabled) {
+  background: var(--accent-pale);
+}
+
+.champ {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.champ > label,
+.champ > legend {
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.champ > legend {
+  margin-bottom: 0.35rem;
+}
+
+.saisie {
+  display: flex;
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--trait-fort);
+  border-radius: var(--rayon-petit);
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.saisie:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-pale);
+}
+
+.saisie input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.65rem 0.8rem;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  outline: none;
+}
+
+.saisie span {
+  padding-right: 0.8rem;
+  color: var(--encre-douce);
+}
+
+.enErreur {
+  border-color: var(--alerte);
+}
+
+.aide,
+.erreur {
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+}
+
+.erreur {
+  color: var(--alerte);
+  font-weight: 500;
+}
+
+.segments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.segments label {
+  padding: 0.55rem 1rem;
+  border: 1px solid var(--trait-fort);
+  border-radius: 999px;
+  background: var(--surface);
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.segments label:hover {
+  border-color: var(--accent);
+}
+
+.segments label:has(:focus-visible) {
+  outline: 3px solid var(--soleil);
+  outline-offset: 2px;
+}
+
+.segments input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.segments .choisi {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.case {
+  display: flex;
+  gap: 0.7rem;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.case input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin-top: 0.2rem;
+  accent-color: var(--accent);
+}
+
+.case small {
+  display: block;
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+}
+
+.carte {
+  padding: clamp(1.1rem, 0.8rem + 1.5vw, 1.75rem);
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--rayon);
+  box-shadow: var(--ombre);
+}
+
+.message {
+  padding: 0.75rem 1rem;
+  border-radius: var(--rayon-petit);
+  font-size: 0.95rem;
+}
+
+.info {
+  background: var(--soleil-pale);
+}
+
+.succes {
+  background: var(--accent-pale);
+  color: var(--accent-vif);
+}
+
+.alerte {
+  background: var(--alerte-pale);
+  color: var(--alerte);
+}
+
+.chargement {
+  padding: 3rem 0;
+  text-align: center;
+  color: var(--encre-douce);
+}
+
+.section {
+  display: grid;
+  gap: 1rem 2.5rem;
+  padding-block: 1.5rem;
+  border-top: 1px solid var(--trait);
+}
+
+.section:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.sectionTitre p {
+  margin-top: 0.3rem;
+  font-size: 0.9rem;
+  color: var(--encre-douce);
+}
+
+.grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.large {
+  grid-column: 1 / -1;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: flex-end;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--trait);
+}
+
+.entete {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.entete p {
+  margin-top: 0.35rem;
+  color: var(--encre-douce);
+}
+
+@media (min-width: 46rem) {
+  .section {
+    grid-template-columns: 15rem 1fr;
+  }
+}
