@@ -27,7 +27,8 @@ export async function verifierMotDePasse(motDePasse: string, empreinte: string):
   return crypto.timingSafeEqual(attendue, obtenue);
 }
 
-const hacherJeton = (jeton: string) => crypto.createHash('sha256').update(jeton).digest('hex');
+export const hacherJeton = (jeton: string) =>
+  crypto.createHash('sha256').update(jeton).digest('hex');
 
 function lireCookie(req: Request): string | undefined {
   for (const morceau of (req.headers.cookie ?? '').split(';')) {

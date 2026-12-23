@@ -244,7 +244,13 @@ function cotisations(page: Page, bulletin: DocumentBulletin) {
   );
   page.ligne(
     'EXONÉRATIONS ET ALLÈGEMENTS DE COTISATIONS',
-    { employeur: montant(-paie.allegements) },
+    {
+      // La réduction salariale sur les heures majorées figure après les cotisations (BOSS, § 400).
+      salarie: paie.heuresMajorees?.reductionSalariale
+        ? montant(-paie.heuresMajorees.reductionSalariale)
+        : '',
+      employeur: montant(-paie.allegements),
+    },
     { gras: true },
   );
   page.y += 6;
@@ -280,7 +286,10 @@ function nets(page: Page, bulletin: DocumentBulletin) {
     salarie: montant(paie.netImposable),
     employeur: montant(paie.cumuls.netImposable),
   });
-  page.ligne('Montant net des HC/HS/RTT exonérées', { salarie: montant(0), employeur: montant(0) });
+  page.ligne('Montant net des HC/HS/RTT exonérées', {
+    salarie: montant(paie.heuresMajorees?.netExonere ?? 0),
+    employeur: montant(paie.cumuls.netExonere ?? 0),
+  });
   page.ligne(
     `Impôt sur le revenu prélevé à la source (taux ${paie.impot.personnalise ? 'personnalisé' : 'non personnalisé'})`,
     {

@@ -15,17 +15,25 @@ jamais à saisir. Vos données restent chez vous : un seul processus, un seul fi
 Version 0.2 : refonte complète, recentrée sur la paie mensuelle
 ([ADR-0007](docs/adr/0007-perimetre-recentre-sur-la-paie.md)).
 
-| Fait                                                                | À venir                              |
-| ------------------------------------------------------------------- | ------------------------------------ |
-| Compte, structure, fiches des salariés                              | Congés payés, heures supplémentaires |
-| Calcul de la paie du régime général, barème 2026                    | Déclaration sociale nominative (DSN) |
-| Régularisation progressive des plafonds et de la réduction générale | Virements SEPA, envoi des bulletins  |
-| Prélèvement à la source (taux transmis ou taux neutre)              | Taxe sur les salaires                |
-| Bulletin PDF au modèle réglementaire, figé à la validation          | Barème 2027                          |
+| Fait                                                                | À venir                                                 |
+| ------------------------------------------------------------------- | ------------------------------------------------------- |
+| Compte, structure, fiches des salariés, mot de passe oublié         | Déclaration sociale nominative (DSN)                    |
+| Calcul de la paie du régime général, barème 2026                    | Barème 2027 définitif (taux Urssaf, réduction générale) |
+| Barème 2027 provisoire : plafond, net social nouvelle définition    | Nouvelle grille du taux neutre 2027                     |
+| Régularisation progressive des plafonds et de la réduction générale | Réduction générale sur le minimum de branche            |
+| Heures supplémentaires et complémentaires, avec leurs exonérations  | Congés payés, maladie                                   |
+| Prélèvement à la source (taux transmis ou taux neutre)              | Taxe sur les salaires                                   |
+| Bulletin PDF au modèle réglementaire, figé à la validation          | Remise électronique des bulletins aux salariés          |
+| Virements SEPA, écritures comptables, récapitulatif par courriel    | Plan de comptes paramétrable                            |
+
+La feuille de route est la liste des règles « prévues » des
+[spécifications](docs/specs/README.md) ; le sort des chantiers annoncés par la version 0.1 est
+tranché dans l'[ADR-0011](docs/adr/0011-suites-donnees-a-la-feuille-de-route-de-la-version-0-1.md).
 
 > **Avertissement.** Le calcul reproduit les exemples chiffrés publiés par l'administration,
 > mais aucun bulletin n'a encore été comparé à celui d'un logiciel du marché ni relu par un
-> professionnel de la paie, et OpenPayFit ne produit pas la DSN. Le périmètre exact — et tout ce
+> professionnel de la paie, et OpenPayFit ne produit pas la DSN. Le barème 2027 est provisoire :
+> plusieurs paramètres n'étaient pas publiés le 23 décembre 2026. Le périmètre exact — et tout ce
 > qui n'est **pas** couvert — figure dans
 > [SPEC-0002](docs/specs/0002-calcul-de-la-paie.md). N'utilisez pas cette version pour une paie
 > réelle sans contrôle.
@@ -54,6 +62,17 @@ NODE_ENV=production DOSSIER_DONNEES=/var/lib/openpayfit npm start
 Un seul processus sert l'API et l'interface sur le port `PORT` (3000 par défaut). Placez-le
 derrière un serveur mandataire qui assure le HTTPS. Sauvegarder, c'est copier
 `DOSSIER_DONNEES` ; ce dossier contient des données personnelles : chiffrez le volume.
+
+Pour que l'application envoie ses courriels (mot de passe oublié, récapitulatif de paie),
+indiquez un serveur SMTP et l'adresse publique du site ; sans cela, les messages sont
+seulement écrits dans le journal du serveur
+([ADR-0010](docs/adr/0010-courriels-par-smtp-facultatifs.md)) :
+
+```bash
+SMTP_URL=smtp://identifiant:secret@smtp.exemple.org:587
+EXPEDITEUR="OpenPayFit <paie@exemple.org>"
+URL_PUBLIQUE=https://paie.exemple.org
+```
 
 ## Organisation du dépôt
 

@@ -33,9 +33,11 @@ export interface TableStructure {
   effectif: 'moins_11' | 'de_11_a_49' | '50_et_plus';
   tauxAtmp: number;
   assujettiTaxeApprentissage: number;
+  moinsDeVingtSalaries: number;
   tauxVersementMobilite: number;
   santePartSalariale: number | null;
   santePartPatronale: number | null;
+  iban: string | null;
   creeLe: string;
 }
 
@@ -59,12 +61,14 @@ export interface TableSalarie {
   salaireBase: number;
   tauxImpot: number | null;
   dispenseSante: Generated<number>;
+  iban: string | null;
   creeLe: string;
 }
 
 export interface Schema {
   utilisateur: TableUtilisateur;
   session: TableSession;
+  reinitialisation: TableSession;
   structure: TableStructure;
   salarie: TableSalarie;
   variables: { salarieId: string; periode: string; contenu: string };

@@ -5,14 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LignePaie, Moi, Paie } from '@openpayfit/api/contrats';
 import { calculerPaie, CUMULS_VIDES } from '@openpayfit/paie';
 import type * as ModuleApi from './api';
-import { api, ErreurRequete } from './api';
+import { api, ErreurRequete, telechargerVirements } from './api';
 import { Application } from './Application';
 import { FournisseurSession } from './session';
 
 vi.mock('./api', async (original) => {
   const reel = await original<typeof ModuleApi>();
   const simule = Object.fromEntries(Object.keys(reel.api).map((nom) => [nom, vi.fn()]));
-  return { ...reel, api: simule };
+  return { ...reel, api: simule, telechargerVirements: vi.fn() };
 });
 
 const faux = vi.mocked(api);
@@ -32,8 +32,10 @@ const MOI: Moi = {
     effectif: 'moins_11',
     tauxAtmp: 1_200,
     assujettiTaxeApprentissage: true,
+    moinsDeVingtSalaries: false,
     tauxVersementMobilite: 0,
     complementaireSante: null,
+    iban: null,
   },
 };
 
@@ -42,7 +44,7 @@ function ligne(prime = 0, bulletinId: string | null = null): LignePaie {
   return {
     salarie: { id: 'e1', prenom: 'Camille', nom: 'Martin', emploi: 'Animatrice' },
     bulletinId,
-    variables: { primes, heuresAbsence: 0, remboursements: [] },
+    variables: { primes, heuresAbsence: 0, remboursements: [], heuresMajorees: [] },
     paie: calculerPaie({
       periode: '2026-01',
       employeur: {
@@ -170,6 +172,7 @@ describe('paie du mois', () => {
       primes: [{ libelle: 'Prime exceptionnelle', montant: 15_000 }],
       heuresAbsence: 0,
       remboursements: [],
+      heuresMajorees: [],
     });
     expect(faux.paie).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Montant de la prime')).not.toBeInTheDocument();
@@ -194,5 +197,73 @@ describe('paie du mois', () => {
     expect(faux.validerPaie).toHaveBeenCalledWith('2026-01', '2026-01-31');
     expect(screen.queryByRole('button', { name: /Ajuster/ })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rouvrir cette paie' })).toBeInTheDocument();
+  });
+
+  it('IHM-PAI-004 : propose le fichier de virements et explique un refus dans la page', async () => {
+    faux.paie.mockResolvedValue({
+      ...BROUILLON,
+      statut: 'validee',
+      datePaiement: '2026-01-31',
+      rouvrable: true,
+      lignes: [ligne(0, 'b1')],
+    });
+    const telecharger = vi.mocked(telechargerVirements);
+    telecharger.mockRejectedValueOnce(
+      new ErreurRequete(409, 'IBAN manquant pour : Camille Martin.'),
+    );
+    afficher('/paies/2026-01');
+    const bouton = await screen.findByRole('button', {
+      name: 'Télécharger le fichier de virements pour la banque',
+    });
+    await userEvent.click(bouton);
+    expect(telecharger).toHaveBeenCalledWith('2026-01');
+    expect(await screen.findByText('IBAN manquant pour : Camille Martin.')).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: 'Télécharger les écritures pour la comptabilité' }),
+    ).toHaveAttribute('href', '/api/paies/2026-01/ecritures.txt');
+  });
+
+  it('IHM-CNX-002 : un mot de passe oublié se redemande puis se choisit depuis le lien reçu', async () => {
+    faux.moi.mockRejectedValue(new ErreurRequete(401, 'Session expirée.'));
+    faux.demanderReinitialisation.mockResolvedValue(undefined);
+    faux.reinitialiserMotDePasse.mockResolvedValue(undefined);
+    const { unmount } = afficher('/connexion');
+    await userEvent.click(await screen.findByRole('link', { name: 'Mot de passe oublié ?' }));
+    await userEvent.type(screen.getByLabelText('Adresse e-mail'), 'd@exemple.org');
+    await userEvent.click(screen.getByRole('button', { name: 'Envoyer le lien' }));
+    expect(faux.demanderReinitialisation).toHaveBeenCalledWith('d@exemple.org');
+    expect(await screen.findByText(/Si un compte existe avec cette adresse/)).toBeInTheDocument();
+    unmount();
+
+    afficher('/reinitialisation?jeton=abcdefghijklmnopqrstuvwxyz');
+    await userEvent.type(
+      await screen.findByLabelText('Nouveau mot de passe'),
+      'un-autre-mot-de-passe',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer le mot de passe' }));
+    expect(faux.reinitialiserMotDePasse).toHaveBeenCalledWith({
+      jeton: 'abcdefghijklmnopqrstuvwxyz',
+      motDePasse: 'un-autre-mot-de-passe',
+    });
+    expect(await screen.findByText(/Votre mot de passe est modifié/)).toBeInTheDocument();
+  });
+
+  it('IHM-PAI-005 : « Ajuster » permet de saisir les heures supplémentaires à 25 % et à 50 %', async () => {
+    faux.enregistrerVariables.mockResolvedValue(ligne());
+    afficher('/paies/2026-01');
+    await userEvent.click(await screen.findByRole('button', { name: /Ajuster/ }));
+    await userEvent.type(screen.getByLabelText('Heures supplémentaires à 25 %'), '8');
+    await userEvent.type(screen.getByLabelText('Heures supplémentaires à 50 %'), '1,5');
+    await userEvent.click(screen.getByRole('button', { name: 'Recalculer' }));
+    expect(faux.enregistrerVariables).toHaveBeenCalledWith(
+      '2026-01',
+      'e1',
+      expect.objectContaining({
+        heuresMajorees: [
+          { heures: 800, majoration: 25_000 },
+          { heures: 150, majoration: 50_000 },
+        ],
+      }),
+    );
   });
 });

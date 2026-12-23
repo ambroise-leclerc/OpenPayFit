@@ -154,3 +154,17 @@
     align-items: stretch;
   }
 }
+
+/* Action secondaire dans un message : même allure qu'un lien du texte. */
+.lien {
+  display: inline;
+  padding: 0;
+  text-align: left;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}

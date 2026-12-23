@@ -285,7 +285,7 @@ describe('barèmes', () => {
     expect(baremePour('2026-04').id).toBe('2026-01');
     expect(baremePour('2026-06').smicHoraire).toBe(1_231);
     expect(baremePour('2026-12').smicHoraire).toBe(1_251);
-    expect(baremePour('2027-03').id).toBe('2026-12');
+    expect(baremePour('2027-03').id).toBe('2027-01');
     expect(() => baremePour('2025-12')).toThrow(/Aucun barème/);
   });
 
@@ -326,5 +326,154 @@ describe('présentation du bulletin', () => {
     const autres = paie.rubriques.find((r) => r.code === 'autres_employeur')!;
     expect(autres.lignes).toHaveLength(1);
     expect(autres.lignes[0]).toMatchObject({ base: null, montantSalarial: null });
+  });
+});
+
+describe('heures supplémentaires et complémentaires', () => {
+  // 2 000 € pour 151,67 h : 13,1865 € de l'heure ; 8 h à 25 % = 131,87 €.
+  const huitHeures = {
+    salaireBase: 200_000,
+    heuresMajorees: [{ heures: 800, majoration: 25_000 }],
+  };
+
+  it('PAIE-HSU-001 : rémunère les heures au taux horaire du salaire de base, majoré', () => {
+    const paie = calculerPaie(entree(huitHeures));
+    expect(paie.remuneration[1]).toMatchObject({
+      libelle: 'Heures supplémentaires majorées à 25 %',
+      quantite: 800,
+      tauxHoraire: 164_832,
+      montant: 13_187,
+    });
+    expect(paie.brut).toBe(213_187);
+    expect(paie.heuresMajorees).toMatchObject({ heures: 800, remuneration: 13_187 });
+    expect(() =>
+      calculerPaie(entree({ heuresMajorees: [{ heures: 800, majoration: 5_000 }] })),
+    ).toThrow(/majoration/);
+    expect(calculerPaie(entree()).heuresMajorees).toBeUndefined();
+  });
+
+  it('PAIE-HSU-002 : chaque heure majorée ajoute une heure de Smic à la réduction générale, sans la majoration', () => {
+    const paie = calculerPaie(entree(huitHeures));
+    // 1 823,03 € + 8 × 12,02 €
+    expect(paie.cumuls.smic).toBe(SMIC_MENSUEL + 9_616);
+    // Temps partiel de 86,67 h avec 5 h complémentaires : le plafond suit les heures payées.
+    const partiel = calculerPaie(
+      entree({
+        heuresMensuelles: 8_667,
+        salaireBase: 110_000,
+        heuresMajorees: [{ heures: 500, majoration: 10_000 }],
+      }),
+    );
+    expect(partiel.remuneration[1]!.libelle).toBe('Heures complémentaires majorées à 10 %');
+    expect(partiel.plafond).toBe(Math.round((400_500 * 9_167) / 15_167));
+  });
+
+  it('PAIE-HSU-003 : réduit les cotisations salariales de 11,31 % de la rémunération des heures', () => {
+    const paie = calculerPaie(entree(huitHeures));
+    // 131,87 € × 11,31 % = 14,91 €
+    expect(paie.heuresMajorees!.reductionSalariale).toBe(1_491);
+    expect(ligne(paie.cotisations, 'reduction_heures')).toMatchObject({
+      rubrique: 'allegements',
+      montantSalarial: -1_491,
+    });
+    // Le total des cotisations reste affiché avant exonération ; le net en bénéficie.
+    expect(paie.netSocial).toBe(paie.brut - paie.totalSalarial + 1_491);
+    expect(paie.netAvantImpot).toBe(paie.netSocial);
+  });
+
+  it('PAIE-HSU-004 : déduit 1,50 € ou 0,50 € par heure supplémentaire des cotisations patronales, selon l’effectif', () => {
+    const pour = (employeur: Partial<EntreePaie['employeur']>, modifications = {}) =>
+      calculerPaie(
+        entree({
+          ...huitHeures,
+          ...modifications,
+          employeur: { ...entree().employeur, ...employeur },
+        }),
+      );
+    const moinsDe11 = pour({});
+    expect(moinsDe11.heuresMajorees!.deductionPatronale).toBe(1_200);
+    expect(pour({ effectif: '50_et_plus' }).heuresMajorees!.deductionPatronale).toBe(400);
+    expect(pour({ effectif: 'de_11_a_49' }).heuresMajorees!.deductionPatronale).toBe(400);
+    expect(
+      pour({ effectif: 'de_11_a_49', moinsDe20Salaries: true }).heuresMajorees!.deductionPatronale,
+    ).toBe(1_200);
+    // Elle s'ajoute à la réduction générale dans les allègements.
+    const reductionGenerale = -ligne(moinsDe11.cotisations, 'reduction_generale')!.montantPatronal;
+    expect(moinsDe11.allegements).toBe(reductionGenerale + 1_200);
+    expect(moinsDe11.totalVerseEmployeur).toBe(
+      moinsDe11.brut + moinsDe11.totalPatronal - moinsDe11.allegements,
+    );
+    // Les heures complémentaires d'un temps partiel n'y ouvrent pas droit.
+    const partiel = pour({}, { heuresMensuelles: 8_667, salaireBase: 110_000 });
+    expect(partiel.heuresMajorees!.deductionPatronale).toBe(0);
+    expect(partiel.heuresMajorees!.reductionSalariale).toBeGreaterThan(0);
+  });
+
+  it('PAIE-HSU-005 : exonère les heures d’impôt sur le revenu et rend leur CSG non déductible', () => {
+    const avecHeures = calculerPaie(entree(huitHeures));
+    const avecPrime = calculerPaie(
+      entree({ salaireBase: 200_000, primes: [{ libelle: 'Prime', montant: 13_187 }] }),
+    );
+    // Assiette de CSG des heures : 131,87 € × 98,25 % = 129,56 € ; CSG déductible : 8,81 €.
+    expect(ligne(avecHeures.cotisations, 'csg_heures')).toMatchObject({
+      assiette: 12_956,
+      tauxSalarial: 9_700,
+      montantSalarial: 1_257,
+      deductible: false,
+    });
+    expect(ligne(avecHeures.cotisations, 'csg_deductible')!.assiette).toBe(209_456 - 12_956);
+    expect(avecHeures.heuresMajorees!.netExonere).toBe(13_187 - 881);
+    // Méthode de l'administration : net imposable habituel, réduction salariale comprise,
+    // moins le brut des heures, plus leur CSG déductible.
+    expect(avecHeures.netImposable).toBe(avecPrime.netImposable + 1_491 - 13_187 + 881);
+    expect(avecHeures.cumuls.heuresExonerees).toBe(13_187);
+  });
+
+  it('PAIE-HSU-006 : au-delà de 8 037 € bruts dans l’année, les heures redeviennent imposables', () => {
+    const paie = calculerPaie(
+      entree({
+        ...huitHeures,
+        cumulsAnterieurs: { ...CUMULS_VIDES, heuresExonerees: 800_000 },
+      }),
+    );
+    expect(paie.cumuls.heuresExonerees).toBe(803_700);
+    expect(ligne(paie.cotisations, 'csg_heures')!.assiette).toBe(Math.round(3_700 * 0.9825));
+    expect(paie.avertissements.join(' ')).toMatch(/plafond annuel d’exonération/);
+    // La réduction de cotisations, elle, n'est pas plafonnée par ce seuil fiscal.
+    expect(paie.heuresMajorees!.reductionSalariale).toBe(1_491);
+  });
+});
+
+describe('barème 2027', () => {
+  it('PAIE-BAR-004 : applique en 2027 le plafond de 4 075 € et signale les valeurs reconduites', () => {
+    const bareme2027 = baremePour('2027-01');
+    expect(bareme2027.plafondMensuel).toBe(407_500);
+    expect(bareme2027.smicHoraire).toBe(1_251);
+    expect(bareme2027.retraiteComplementaire).toEqual(baremePour('2026-12').retraiteComplementaire);
+    expect(bareme2027.tauxNeutre).toEqual(baremePour('2026-05').tauxNeutre);
+    const paie = calculerPaie(entree({ periode: '2027-01', salaireBase: 500_000 }));
+    expect(paie.plafond).toBe(407_500);
+    expect(ligne(paie.cotisations, 'vieillesse_plafonnee')!.assiette).toBe(407_500);
+    expect(paie.avertissements.join(' ')).toMatch(/Barème 2027 provisoire/);
+    expect(calculerPaie(entree({ periode: '2026-12' })).avertissements.join(' ')).not.toMatch(
+      /provisoire/,
+    );
+  });
+
+  it('PAIE-NET-005 : à partir de 2027, le net social ajoute la part patronale de protection complémentaire', () => {
+    const mutuelle = { partSalariale: 2_500, partPatronale: 3_000 };
+    const pour = (periode: EntreePaie['periode'], statut: EntreePaie['statut'] = 'non_cadre') =>
+      calculerPaie(
+        entree({ periode, statut, salaireBase: 300_000, complementaireSante: mutuelle }),
+      );
+    const avant = pour('2026-12');
+    expect(avant.netSocial).toBe(avant.brut - avant.totalSalarial);
+    const apres = pour('2027-01');
+    expect(apres.netSocial).toBe(apres.brut - apres.totalSalarial + 3_000);
+    // Le net à payer ne dépend pas de ce changement de définition.
+    expect(apres.netAvantImpot).toBe(apres.brut - apres.totalSalarial);
+    // Pour un cadre s'ajoute la prévoyance patronale : 1,50 % de 3 000 €.
+    const cadre = pour('2027-01', 'cadre');
+    expect(cadre.netSocial).toBe(cadre.brut - cadre.totalSalarial + 3_000 + 4_500);
   });
 });

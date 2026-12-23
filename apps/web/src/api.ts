@@ -5,6 +5,7 @@ import type {
   LignePaie,
   Moi,
   Paie,
+  Reinitialisation,
   Salarie,
   SalarieEnregistre,
   Structure,
@@ -53,6 +54,10 @@ export const api = {
   inscrire: (donnees: Inscription) => requete<Moi>('POST', '/inscription', donnees),
   connecter: (donnees: Connexion) => requete<Moi>('POST', '/connexion', donnees),
   deconnecter: () => requete<void>('POST', '/deconnexion'),
+  demanderReinitialisation: (email: string) =>
+    requete<void>('POST', '/mot-de-passe/oubli', { email }),
+  reinitialiserMotDePasse: (donnees: Reinitialisation) =>
+    requete<void>('POST', '/mot-de-passe/reinitialisation', donnees),
   enregistrerStructure: (donnees: Structure) => requete<Moi>('PUT', '/structure', donnees),
 
   salaries: () => requete<SalarieEnregistre[]>('GET', '/salaries'),
@@ -70,9 +75,36 @@ export const api = {
   rouvrirPaie: (periode: string) => requete<Paie>('DELETE', `/paies/${periode}/validation`),
 };
 
+/**
+ * Télécharge le fichier de virements du mois. Passe par `fetch` plutôt que par un lien :
+ * un refus (IBAN manquant) doit s'afficher dans la page, pas dans un onglet vide.
+ */
+export async function telechargerVirements(periode: string): Promise<void> {
+  let reponse: Response;
+  try {
+    reponse = await fetch(`/api/paies/${periode}/virements.xml`, { credentials: 'same-origin' });
+  } catch {
+    throw new ErreurRequete(0, 'Connexion impossible. Vérifiez votre réseau puis réessayez.');
+  }
+  if (!reponse.ok) {
+    const erreur = (await reponse.json().catch(() => null)) as ErreurApi | null;
+    throw new ErreurRequete(
+      reponse.status,
+      erreur?.erreur ?? 'Une erreur inattendue est survenue.',
+    );
+  }
+  const adresse = URL.createObjectURL(await reponse.blob());
+  const lien = document.createElement('a');
+  lien.href = adresse;
+  lien.download = `virements-${periode}.xml`;
+  lien.click();
+  URL.revokeObjectURL(adresse);
+}
+
 export const liens = {
   apercu: (periode: string, salarieId: string) =>
     `/api/paies/${periode}/salaries/${salarieId}/apercu.pdf`,
   bulletin: (id: string) => `/api/bulletins/${id}.pdf`,
   bulletins: (periode: string) => `/api/paies/${periode}/bulletins.pdf`,
+  ecritures: (periode: string) => `/api/paies/${periode}/ecritures.txt`,
 };

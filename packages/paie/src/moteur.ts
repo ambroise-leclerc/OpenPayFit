@@ -48,6 +48,10 @@ interface Contexte {
   entree: EntreePaie;
   bareme: Bareme;
   brut: Centimes;
+  /** Rémunération des heures majorées du mois, et part exonérée d'impôt sur le revenu. */
+  heures: { nombre: number; remuneration: Centimes; brutExonere: Centimes };
+  /** Smic de référence du mois pour la réduction générale. */
+  smic: Centimes;
   avant: Cumuls;
   apres: Cumuls;
 }
@@ -114,6 +118,21 @@ function calculerRemuneration(entree: EntreePaie): LigneRemuneration[] {
       montant: -proratiser(entree.salaireBase, entree.heuresAbsence, entree.heuresMensuelles),
     });
   }
+  const tempsPartiel = entree.heuresMensuelles < baremePour(entree.periode).dureeLegaleMensuelle;
+  for (const { heures, majoration } of entree.heuresMajorees ?? []) {
+    const coefficient = 100_000 + majoration;
+    lignes.push({
+      libelle: `Heures ${tempsPartiel ? 'complémentaires' : 'supplémentaires'} majorées à ${majoration / 1000} %`,
+      quantite: heures,
+      tauxHoraire: Math.round(
+        (entree.salaireBase / entree.heuresMensuelles) * (coefficient / 100_000) * 10_000,
+      ),
+      // Taux horaire du salaire de base, hors primes (BOSS, heures supplémentaires, § 310).
+      montant: arrondir(
+        (entree.salaireBase * heures * coefficient) / (entree.heuresMensuelles * 100_000),
+      ),
+    });
+  }
   for (const prime of entree.primes) {
     lignes.push({
       libelle: prime.libelle,
@@ -133,9 +152,86 @@ function verifier(entree: EntreePaie): void {
       'Les heures d’absence doivent être comprises entre 0 et la durée mensuelle.',
     );
   }
+  for (const { heures, majoration } of entree.heuresMajorees ?? []) {
+    if (heures <= 0) throw new ErreurPaie('Un nombre d’heures majorées doit être positif.');
+    // Aucun accord ne peut descendre sous 10 % (C. trav. L. 3121-33 et L. 3123-21).
+    if (majoration < 10_000 || majoration > 100_000) {
+      throw new ErreurPaie('La majoration des heures doit être comprise entre 10 % et 100 %.');
+    }
+  }
 }
 
-function calculerCotisations(c: Contexte): Cotisation[] {
+/** Cotisations salariales d'assurance vieillesse, de base et complémentaire (CSS L. 241-17). */
+const VIEILLESSE_BASE = ['vieillesse_plafonnee', 'vieillesse_deplafonnee'];
+const VIEILLESSE = [
+  ...VIEILLESSE_BASE,
+  'retraite_t1',
+  'retraite_t2',
+  'ceg_t1',
+  'ceg_t2',
+  'cet_t1',
+  'cet_t2',
+];
+/** Cotisations patronales qui ne sont pas recouvrées par l'Urssaf. */
+const HORS_URSSAF = ['complementaire_sante', 'prevoyance_cadre', 'apec', ...VIEILLESSE.slice(2)];
+
+function allegement(
+  code: string,
+  assiette: Centimes,
+  montantSalarial: Centimes,
+  montantPatronal: Centimes,
+): Cotisation {
+  return {
+    code,
+    rubrique: 'allegements',
+    libelle: 'Exonérations et allègements de cotisations',
+    assiette,
+    tauxSalarial: null,
+    montantSalarial,
+    tauxPatronal: null,
+    montantPatronal,
+    deductible: true,
+  };
+}
+
+/**
+ * Allègements propres aux heures supplémentaires et complémentaires (PAIE-HSU-003 et 004) :
+ * réduction de cotisations salariales, puis déduction forfaitaire patronale.
+ */
+function allegementsHeures(c: Contexte, lignes: Cotisation[], reductionGenerale: Centimes) {
+  const { bareme: b, entree, brut, heures } = c;
+  if (heures.remuneration <= 0 || brut <= 0) return { lignes: [], plafonnee: false };
+  const total = (codes: string[], part: 'montantSalarial' | 'montantPatronal') =>
+    somme(lignes.filter((l) => codes.includes(l.code)).map((l) => l[part]));
+
+  // Taux moyen des cotisations salariales de vieillesse sur toute la rémunération, plafonné.
+  const tauxMoyen = Math.max(0, total(VIEILLESSE, 'montantSalarial')) / brut;
+  const taux = Math.min(b.heuresSupplementaires.reductionSalarialeMax / 100_000, tauxMoyen);
+  const theorique = arrondir(heures.remuneration * taux);
+  // Elle ne s'impute que sur la vieillesse de base due pour le mois.
+  const imputable = Math.max(0, total(VIEILLESSE_BASE, 'montantSalarial'));
+  const reduction = Math.min(theorique, imputable);
+  const resultat = [allegement('reduction_heures', heures.remuneration, -reduction, 0)];
+
+  // La déduction patronale ne vaut que pour les heures supplémentaires d'un temps plein.
+  if (entree.heuresMensuelles >= b.dureeLegaleMensuelle) {
+    const { effectif, moinsDe20Salaries } = entree.employeur;
+    const moinsDe20 = effectif === 'moins_11' || (effectif === 'de_11_a_49' && moinsDe20Salaries);
+    const parHeure =
+      b.heuresSupplementaires.deductionPatronale[moinsDe20 ? 'moinsDe20' : 'aPartirDe20'];
+    const urssaf = somme(
+      lignes.filter((l) => !HORS_URSSAF.includes(l.code)).map((l) => l.montantPatronal),
+    );
+    const deduction = Math.min(
+      arrondir((heures.nombre * parHeure) / 100),
+      Math.max(0, urssaf - reductionGenerale),
+    );
+    resultat.push(allegement('deduction_heures', 0, 0, -deduction));
+  }
+  return { lignes: resultat, plafonnee: reduction < theorique };
+}
+
+function calculerCotisations(c: Contexte): { lignes: Cotisation[]; reductionPlafonnee: boolean } {
   const { bareme: b, entree, brut } = c;
   const cadre = entree.statut === 'cadre';
   const t1 = assietteTranche(c, 0, 1);
@@ -144,6 +240,7 @@ function calculerCotisations(c: Contexte): Cotisation[] {
   const sante = entree.complementaireSante;
   const prevoyancePatronale = cadre ? appliquerTaux(t1, b.prevoyanceCadre) : 0;
   const csg = assietteCsg(c, (sante?.partPatronale ?? 0) + prevoyancePatronale);
+  const csgHeures = appliquerTaux(c.heures.brutExonere, b.assietteCsg);
   const moinsDe50 = entree.employeur.effectif !== '50_et_plus';
   const moinsDe11 = entree.employeur.effectif === 'moins_11';
 
@@ -304,7 +401,7 @@ function calculerCotisations(c: Contexte): Cotisation[] {
       'csg_deductible',
       'csg_deductible',
       'CSG déductible de l’impôt sur le revenu',
-      csg,
+      csg - csgHeures,
       b.csgDeductible,
       null,
     ),
@@ -312,7 +409,7 @@ function calculerCotisations(c: Contexte): Cotisation[] {
       'csg_non_deductible',
       'csg_non_deductible',
       'CSG/CRDS non déductible de l’impôt sur le revenu',
-      csg,
+      csg - csgHeures,
       b.csgNonDeductible,
       null,
       false,
@@ -321,30 +418,33 @@ function calculerCotisations(c: Contexte): Cotisation[] {
       'crds',
       'csg_non_deductible',
       'CSG/CRDS non déductible de l’impôt sur le revenu',
-      csg,
+      csg - csgHeures,
       b.crds,
+      null,
+      false,
+    ),
+    // Sur les heures exonérées d'impôt, toute la CSG devient non déductible (PAIE-HSU-005).
+    cotisation(
+      'csg_heures',
+      'csg_non_deductible',
+      `CSG/CRDS sur heures ${entree.heuresMensuelles < b.dureeLegaleMensuelle ? 'complémentaires' : 'supplémentaires'}`,
+      csgHeures,
+      b.csgDeductible + b.csgNonDeductible + b.crds,
       null,
       false,
     ),
   );
 
   const reduction = c.apres.reductionGenerale - c.avant.reductionGenerale;
-  if (reduction !== 0) {
-    lignes.push({
-      code: 'reduction_generale',
-      rubrique: 'allegements',
-      libelle: 'Exonérations et allègements de cotisations',
-      assiette: brut,
-      tauxSalarial: null,
-      montantSalarial: 0,
-      tauxPatronal: null,
-      montantPatronal: -reduction,
-      deductible: true,
-    });
-  }
-  return lignes.filter(
-    (ligne) => ligne.assiette !== 0 || ligne.montantSalarial !== 0 || ligne.montantPatronal !== 0,
-  );
+  const heures = allegementsHeures(c, lignes, reduction);
+  if (reduction !== 0) lignes.push(allegement('reduction_generale', brut, 0, -reduction));
+  lignes.push(...heures.lignes);
+  return {
+    lignes: lignes.filter(
+      (ligne) => ligne.assiette !== 0 || ligne.montantSalarial !== 0 || ligne.montantPatronal !== 0,
+    ),
+    reductionPlafonnee: heures.plafonnee,
+  };
 }
 
 const somme = (valeurs: number[]) => valeurs.reduce((total, valeur) => total + valeur, 0);
@@ -364,10 +464,27 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
 
   const heuresRemunerees = entree.heuresMensuelles - entree.heuresAbsence;
   const duree = bareme.dureeLegaleMensuelle;
-  const plafond = proratiser(bareme.plafondMensuel, Math.min(heuresRemunerees, duree), duree);
+  const heuresMajorees = somme((entree.heuresMajorees ?? []).map((ligne) => ligne.heures));
+  const remunerationHeures = somme(
+    remuneration.filter((ligne) => ligne.libelle.startsWith('Heures ')).map((l) => l.montant),
+  );
+  // Les heures complémentaires d'un temps partiel relèvent le plafond, sans dépasser le temps plein.
+  const plafond = proratiser(
+    bareme.plafondMensuel,
+    Math.min(heuresRemunerees + heuresMajorees, duree),
+    duree,
+  );
+  // Chaque heure majorée compte pour une heure au Smic, sans la majoration (BOSS, RGDU, § 650).
   const smicMensuel = (horaire: Centimes) =>
-    arrondir((((horaire * 35 * 52) / 12) * heuresRemunerees) / duree);
+    arrondir((((horaire * 35 * 52) / 12) * heuresRemunerees) / duree) +
+    arrondir((horaire * heuresMajorees) / 100);
   const smic = smicMensuel(bareme.smicReductionGenerale);
+
+  const dejaExonere = avant.heuresExonerees ?? 0;
+  const brutExonere = Math.min(
+    remunerationHeures,
+    Math.max(0, bareme.heuresSupplementaires.plafondExonerationBrut - dejaExonere),
+  );
 
   const cumulBrut = avant.brut + brut;
   const cumulSmic = avant.smic + smic;
@@ -379,27 +496,51 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
     reductionGenerale: arrondir(coefficient * cumulBrut),
     netImposable: 0,
     impot: 0,
+    heuresExonerees: dejaExonere + brutExonere,
   };
 
-  const cotisations = calculerCotisations({ entree, bareme, brut, avant, apres });
+  const { lignes: cotisations, reductionPlafonnee } = calculerCotisations({
+    entree,
+    bareme,
+    brut,
+    heures: { nombre: heuresMajorees, remuneration: remunerationHeures, brutExonere },
+    smic,
+    avant,
+    apres,
+  });
   const obligatoires = cotisations.filter((ligne) => ligne.rubrique !== 'allegements');
+  const exonerations = cotisations.filter((ligne) => ligne.rubrique === 'allegements');
   const totalSalarial = somme(obligatoires.map((ligne) => ligne.montantSalarial));
   const totalPatronal = somme(obligatoires.map((ligne) => ligne.montantPatronal));
-  const allegements = apres.reductionGenerale - avant.reductionGenerale;
+  const allegements = 0 - somme(exonerations.map((ligne) => ligne.montantPatronal));
+  const reductionSalariale = 0 - somme(exonerations.map((ligne) => ligne.montantSalarial));
+  const deductionPatronale =
+    0 - (exonerations.find((ligne) => ligne.code === 'deduction_heures')?.montantPatronal ?? 0);
 
-  const deductibles = somme(
-    obligatoires.filter((ligne) => ligne.deductible).map((ligne) => ligne.montantSalarial),
-  );
-  const netImposable = brut - deductibles + (entree.complementaireSante?.partPatronale ?? 0);
-  // En 2026, les contributions patronales de protection complémentaire restent hors du net social.
-  const netSocial = brut - totalSalarial;
+  const deductibles =
+    somme(obligatoires.filter((ligne) => ligne.deductible).map((ligne) => ligne.montantSalarial)) -
+    reductionSalariale;
+  const partPatronaleSante = entree.complementaireSante?.partPatronale ?? 0;
+  // Les heures exonérées sortent du net imposable ; leur CSG est déjà classée non déductible.
+  const netImposable = brut - deductibles + partPatronaleSante - brutExonere;
+  const netExonere =
+    brutExonere -
+    appliquerTaux(appliquerTaux(brutExonere, bareme.assietteCsg), bareme.csgDeductible);
+  const netDeCotisations = brut - totalSalarial + reductionSalariale;
+  // Depuis 2027, la part patronale de protection complémentaire entre dans le net social (PAIE-NET-005).
+  const protectionPatronale =
+    partPatronaleSante +
+    (cotisations.find((ligne) => ligne.code === 'prevoyance_cadre')?.montantPatronal ?? 0);
+  const netSocial =
+    netDeCotisations + (bareme.netSocialAvecProtectionComplementaire ? protectionPatronale : 0);
   const totalRemboursements = somme(entree.remboursements.map((ligne) => ligne.montant));
-  const netAvantImpot = netSocial + totalRemboursements;
+  const netAvantImpot = netDeCotisations + totalRemboursements;
   const tauxImpot = entree.tauxImpot ?? tauxNeutre(bareme, netImposable);
   const montantImpot = appliquerTaux(Math.max(0, netImposable), tauxImpot);
 
   apres.netImposable = avant.netImposable + netImposable;
   apres.impot = avant.impot + montantImpot;
+  apres.netExonere = (avant.netExonere ?? 0) + netExonere;
 
   const avertissements: string[] = [];
   if (brut < smicMensuel(bareme.smicHoraire)) {
@@ -408,6 +549,17 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
   if (entree.tauxImpot === null) {
     avertissements.push(
       'Taux d’impôt non transmis par l’administration : le taux neutre du barème est appliqué.',
+    );
+  }
+  if (bareme.provisoire) avertissements.push(bareme.provisoire);
+  if (reductionPlafonnee) {
+    avertissements.push(
+      'La réduction salariale sur les heures majorées dépasse la cotisation vieillesse du mois : l’excédent, reportable, n’est pas appliqué.',
+    );
+  }
+  if (remunerationHeures > brutExonere) {
+    avertissements.push(
+      'Le plafond annuel d’exonération d’impôt des heures supplémentaires est atteint : l’excédent est imposable.',
     );
   }
   if (entree.statut === 'cadre') {
@@ -439,6 +591,15 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
     },
     netAPayer: netAvantImpot - montantImpot,
     allegements,
+    ...(heuresMajorees > 0 && {
+      heuresMajorees: {
+        heures: heuresMajorees,
+        remuneration: remunerationHeures,
+        reductionSalariale,
+        deductionPatronale,
+        netExonere,
+      },
+    }),
     totalVerseEmployeur: brut + totalPatronal - allegements + totalRemboursements,
     cumuls: apres,
     avertissements,

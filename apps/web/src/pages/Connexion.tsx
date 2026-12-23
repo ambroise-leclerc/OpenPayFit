@@ -89,6 +89,8 @@ export function Connexion({ mode }: { mode: 'connexion' | 'inscription' }) {
           ) : (
             <>
               Première visite ? <Link to="/inscription">Créer un compte</Link>
+              <br />
+              <Link to="/mot-de-passe-oublie">Mot de passe oublié ?</Link>
             </>
           )}
         </p>

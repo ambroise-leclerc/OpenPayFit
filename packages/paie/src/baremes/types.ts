@@ -15,6 +15,11 @@ export interface Bareme {
   id: string;
   debut: Periode;
   sources: string[];
+  /**
+   * Renseigné quand une partie des valeurs est reconduite faute de texte publié :
+   * le message est repris en avertissement sur chaque paie calculée avec ce barème.
+   */
+  provisoire?: string;
 
   plafondMensuel: Centimes;
   smicHoraire: Centimes;
@@ -56,6 +61,18 @@ export interface Bareme {
     seuilSmic: number;
     /** Part maximale du taux AT/MP couverte par la réduction. */
     plafondAtmp: Taux;
+  };
+
+  /** Vrai à partir de 2027 : le montant net social ajoute la part patronale de protection complémentaire. */
+  netSocialAvecProtectionComplementaire: boolean;
+
+  heuresSupplementaires: {
+    /** Taux maximal de la réduction de cotisations salariales (CSS L. 241-17). */
+    reductionSalarialeMax: Taux;
+    /** Déduction forfaitaire patronale par heure supplémentaire (CSS L. 241-18). */
+    deductionPatronale: { moinsDe20: Centimes; aPartirDe20: Centimes };
+    /** Plafond annuel d'exonération d'impôt, exprimé en rémunération brute (CGI art. 81 quater). */
+    plafondExonerationBrut: Centimes;
   };
 
   /**

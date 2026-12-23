@@ -77,6 +77,13 @@ export const BAREME_2026_01: Bareme = {
     plafondAtmp: 490,
   },
 
+  netSocialAvecProtectionComplementaire: false,
+  heuresSupplementaires: {
+    reductionSalarialeMax: 11_310,
+    deductionPatronale: { moinsDe20: 150, aPartirDe20: 50 },
+    plafondExonerationBrut: 803_700,
+  },
+
   tauxNeutre: grille([
     1_620, 1_683, 1_791, 1_911, 2_042, 2_151, 2_294, 2_714, 3_107, 3_539, 3_983, 4_648, 5_574,
     6_974, 8_711, 12_091, 16_376, 25_706, 55_062,

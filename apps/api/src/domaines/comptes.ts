@@ -6,9 +6,11 @@ import type { Base, TableStructure } from '../bd/base';
 import * as contrats from '../contrats';
 import type { Moi, Structure } from '../contrats';
 import { ErreurHttp } from '../http/erreurs';
+import type { Messagerie } from '../messagerie';
 import {
   exigerSession,
   fermerSession,
+  hacherJeton,
   hacherMotDePasse,
   ouvrirSession,
   verifierMotDePasse,
@@ -30,11 +32,13 @@ export function versStructure(ligne: TableStructure): Structure & { id: string }
     effectif: ligne.effectif,
     tauxAtmp: ligne.tauxAtmp,
     assujettiTaxeApprentissage: ligne.assujettiTaxeApprentissage === 1,
+    moinsDeVingtSalaries: ligne.moinsDeVingtSalaries === 1,
     tauxVersementMobilite: ligne.tauxVersementMobilite,
     complementaireSante:
       ligne.santePartSalariale === null || ligne.santePartPatronale === null
         ? null
         : { partSalariale: ligne.santePartSalariale, partPatronale: ligne.santePartPatronale },
+    iban: ligne.iban,
   };
 }
 
@@ -63,7 +67,13 @@ async function moi(bd: Base, utilisateurId: string): Promise<Moi> {
   return { utilisateur, structure: ligne ? versStructure(ligne) : null };
 }
 
-export function routesComptes(bd: Base, options: { production: boolean }): Router {
+/** Durée de validité d'un lien de réinitialisation. */
+const VALIDITE_LIEN_MS = 60 * 60 * 1000;
+
+export function routesComptes(
+  bd: Base,
+  options: { production: boolean; messagerie: Messagerie; urlPublique: string },
+): Router {
   const routes = Router();
   // Freine les essais de mots de passe en rafale.
   const frein = rateLimit({
@@ -113,6 +123,74 @@ export function routesComptes(bd: Base, options: { production: boolean }): Route
     res.json(await moi(bd, utilisateur.id));
   });
 
+  routes.post('/mot-de-passe/oubli', frein, async (req, res) => {
+    const { email } = contrats.oubliMotDePasse.parse(req.body);
+    const utilisateur = await bd
+      .selectFrom('utilisateur')
+      .select(['id', 'nom', 'email'])
+      .where('email', '=', email)
+      .executeTakeFirst();
+    if (utilisateur) {
+      const jeton = crypto.randomBytes(32).toString('base64url');
+      // Un seul lien valable à la fois : une nouvelle demande annule la précédente.
+      await bd.deleteFrom('reinitialisation').where('utilisateurId', '=', utilisateur.id).execute();
+      await bd
+        .insertInto('reinitialisation')
+        .values({
+          jetonHache: hacherJeton(jeton),
+          utilisateurId: utilisateur.id,
+          expireLe: new Date(Date.now() + VALIDITE_LIEN_MS).toISOString(),
+        })
+        .execute();
+      try {
+        await options.messagerie.envoyer({
+          a: utilisateur.email,
+          sujet: 'Réinitialisation de votre mot de passe OpenPayFit',
+          texte:
+            `Bonjour ${utilisateur.nom},\n\n` +
+            'Pour choisir un nouveau mot de passe, ouvrez ce lien dans l’heure :\n' +
+            `${options.urlPublique}/reinitialisation?jeton=${jeton}\n\n` +
+            'Si vous n’êtes pas à l’origine de cette demande, ignorez ce message : ' +
+            'votre mot de passe reste inchangé.',
+        });
+      } catch (cause) {
+        console.error('Envoi du courriel de réinitialisation impossible', cause);
+      }
+    }
+    // Même réponse que l'adresse soit connue ou non : on ne révèle pas quels comptes existent.
+    res.status(204).end();
+  });
+
+  routes.post('/mot-de-passe/reinitialisation', frein, async (req, res) => {
+    const { jeton, motDePasse } = contrats.reinitialisation.parse(req.body);
+    const demande = await bd
+      .selectFrom('reinitialisation')
+      .select(['utilisateurId', 'expireLe'])
+      .where('jetonHache', '=', hacherJeton(jeton))
+      .executeTakeFirst();
+    if (!demande || demande.expireLe < new Date().toISOString()) {
+      throw new ErreurHttp(400, 'Ce lien n’est plus valable. Demandez-en un nouveau.');
+    }
+    const empreinte = await hacherMotDePasse(motDePasse);
+    await bd.transaction().execute(async (transaction) => {
+      await transaction
+        .updateTable('utilisateur')
+        .set({ motDePasse: empreinte })
+        .where('id', '=', demande.utilisateurId)
+        .execute();
+      // Le lien ne sert qu'une fois, et les sessions ouvertes avec l'ancien mot de passe tombent.
+      await transaction
+        .deleteFrom('reinitialisation')
+        .where('utilisateurId', '=', demande.utilisateurId)
+        .execute();
+      await transaction
+        .deleteFrom('session')
+        .where('utilisateurId', '=', demande.utilisateurId)
+        .execute();
+    });
+    res.status(204).end();
+  });
+
   routes.post('/deconnexion', async (req, res) => {
     await fermerSession(bd, req, res);
     res.status(204).end();
@@ -125,10 +203,12 @@ export function routesComptes(bd: Base, options: { production: boolean }): Route
   routes.put('/structure', exigerSession(bd), async (req, res) => {
     const donnees = contrats.structure.parse(req.body);
     const utilisateurId = utilisateurDe(res);
-    const { complementaireSante, assujettiTaxeApprentissage, ...reste } = donnees;
+    const { complementaireSante, assujettiTaxeApprentissage, moinsDeVingtSalaries, ...reste } =
+      donnees;
     const valeurs = {
       ...reste,
       assujettiTaxeApprentissage: assujettiTaxeApprentissage ? 1 : 0,
+      moinsDeVingtSalaries: moinsDeVingtSalaries ? 1 : 0,
       santePartSalariale: complementaireSante?.partSalariale ?? null,
       santePartPatronale: complementaireSante?.partPatronale ?? null,
     };

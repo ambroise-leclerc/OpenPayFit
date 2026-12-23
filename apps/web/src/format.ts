@@ -31,3 +31,6 @@ export const hebdomadaire = (heuresMensuelles: number) =>
   Math.round((heuresMensuelles * 12) / 52) / 100;
 
 export const majuscule = (texte: string) => texte.charAt(0).toUpperCase() + texte.slice(1);
+
+/** IBAN par groupes de quatre caractères, comme sur un relevé d'identité bancaire. */
+export const ecrireIban = (iban: string | null) => (iban ?? '').replace(/(.{4})(?=.)/g, '$1 ');

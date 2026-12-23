@@ -16,7 +16,8 @@ packages/paie/src     Moteur de paie pur (aucune entrée-sortie, aucune horloge)
 apps/api/src          API Express 5
   contrats.ts         Schémas zod des entrées + types des réponses (source unique)
   bd/                 SQLite via Kysely ; migrations SQL dans migrations.ts
-  domaines/           comptes, salaries, paies, pdf
+  domaines/           comptes, salaries, paies, pdf, virements (SEPA), ecritures (comptabilité)
+  messagerie.ts       Envoi de courriels par SMTP, facultatif (ADR-0010)
   http/               sessions par cookie, gestion des erreurs
 apps/web/src          Interface React 19 (Vite, react-router, CSS Modules)
   pages/              Connexion, Demarrage, Accueil, Salaries, FicheSalarie, PaieMois…

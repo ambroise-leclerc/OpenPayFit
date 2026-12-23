@@ -7,6 +7,7 @@ import {
   composerPeriode,
   CUMULS_VIDES,
   decomposerPeriode,
+  formaterEuros,
   libellePeriode,
   periodeSuivante,
 } from '@openpayfit/paie';
@@ -22,11 +23,19 @@ import type {
   Variables,
 } from '../contrats';
 import { ErreurHttp, introuvable } from '../http/erreurs';
+import type { Messagerie } from '../messagerie';
 import { structureDe, utilisateurDe } from './comptes';
+import { genererEcritures } from './ecritures';
 import { genererPdf } from './pdf';
 import { listerSalaries } from './salaries';
+import { genererVirements } from './virements';
 
-const VARIABLES_VIDES: Variables = { primes: [], heuresAbsence: 0, remboursements: [] };
+const VARIABLES_VIDES: Variables = {
+  primes: [],
+  heuresAbsence: 0,
+  remboursements: [],
+  heuresMajorees: [],
+};
 
 const lireDocument = (json: string) => JSON.parse(json) as DocumentBulletin;
 
@@ -46,7 +55,10 @@ async function lireVariables(bd: Base, salarieId: string, periode: Periode): Pro
     .where('salarieId', '=', salarieId)
     .where('periode', '=', periode)
     .executeTakeFirst();
-  return ligne ? (JSON.parse(ligne.contenu) as Variables) : VARIABLES_VIDES;
+  // Les variables enregistrées avant l'ajout d'un champ sont complétées par ses valeurs vides.
+  return ligne
+    ? { ...VARIABLES_VIDES, ...(JSON.parse(ligne.contenu) as Partial<Variables>) }
+    : VARIABLES_VIDES;
 }
 
 /** Cumuls depuis janvier : ceux du dernier bulletin validé de l'année (PAIE-CUM-001). */
@@ -86,12 +98,14 @@ function entreePaie(
       tauxAtmp: structure.tauxAtmp,
       assujettiTaxeApprentissage: structure.assujettiTaxeApprentissage === 1,
       tauxVersementMobilite: structure.tauxVersementMobilite,
+      moinsDe20Salaries: structure.moinsDeVingtSalaries === 1,
     },
     statut: salarie.statut,
     heuresMensuelles: salarie.heuresMensuelles,
     salaireBase: salarie.salaireBase,
     primes: variables.primes,
     heuresAbsence: variables.heuresAbsence,
+    heuresMajorees: variables.heuresMajorees,
     remboursements: variables.remboursements,
     complementaireSante: sante,
     tauxImpot: salarie.tauxImpot,
@@ -316,7 +330,42 @@ const nomFichier = (document: DocumentBulletin) =>
     .replace(/[^\w-]/g, '')
     .toLowerCase();
 
-export function routesPaies(bd: Base): Router {
+/**
+ * Récapitulatif envoyé au titulaire du compte : une trace de la validation, sans donnée
+ * nominative de salarié. Un échec d'envoi ne remet pas en cause la paie validée.
+ */
+async function notifierValidation(
+  bd: Base,
+  messagerie: Messagerie,
+  utilisateurId: string,
+  paie: Paie,
+) {
+  try {
+    const utilisateur = await bd
+      .selectFrom('utilisateur')
+      .select(['nom', 'email'])
+      .where('id', '=', utilisateurId)
+      .executeTakeFirstOrThrow();
+    const net = paie.lignes.reduce((somme, ligne) => somme + ligne.paie.netAPayer, 0);
+    const cout = paie.lignes.reduce((somme, ligne) => somme + ligne.paie.totalVerseEmployeur, 0);
+    await messagerie.envoyer({
+      a: utilisateur.email,
+      sujet: `Paie de ${libellePeriode(paie.periode)} validée`,
+      texte:
+        `Bonjour ${utilisateur.nom},\n\n` +
+        `La paie de ${libellePeriode(paie.periode)} est validée.\n` +
+        `Bulletins édités : ${paie.lignes.length}\n` +
+        `Net à verser : ${formaterEuros(net)}\n` +
+        `Coût total employeur : ${formaterEuros(cout)}\n` +
+        `Date de paiement : ${paie.datePaiement?.split('-').reverse().join('/')}\n\n` +
+        'Il vous reste à remettre les bulletins et à virer les salaires.',
+    });
+  } catch (cause) {
+    console.error('Envoi du récapitulatif de paie impossible', cause);
+  }
+}
+
+export function routesPaies(bd: Base, messagerie: Messagerie): Router {
   const routes = Router();
   const periodeDe = (valeur: unknown) => contrats.periode.parse(valeur);
 
@@ -363,7 +412,9 @@ export function routesPaies(bd: Base): Router {
     const periode = periodeDe(req.params.periode);
     const { datePaiement } = contrats.validation.parse(req.body);
     await validerPaie(bd, structure, periode, datePaiement);
-    res.status(201).json(await lirePaie(bd, structure, periode));
+    const paie = await lirePaie(bd, structure, periode);
+    await notifierValidation(bd, messagerie, utilisateurDe(res), paie);
+    res.status(201).json(paie);
   });
 
   routes.delete('/paies/:periode/validation', async (req, res) => {
@@ -407,6 +458,72 @@ export function routesPaies(bd: Base): Router {
       .map((b) => lireDocument(b.document))
       .sort((a, b) => a.salarie.nom.localeCompare(b.salarie.nom, 'fr'));
     envoyerPdf(res, `bulletins-${periode}`, documents);
+  });
+
+  routes.get('/paies/:periode/virements.xml', async (req, res) => {
+    const structure = await structureDe(bd, utilisateurDe(res));
+    const periode = periodeDe(req.params.periode);
+    const paie = await bd
+      .selectFrom('paie')
+      .select(['id', 'datePaiement'])
+      .where('structureId', '=', structure.id)
+      .where('periode', '=', periode)
+      .executeTakeFirst();
+    if (!paie) throw introuvable('Paie validée');
+    if (structure.iban === null) {
+      throw new ErreurHttp(409, 'Renseignez l’IBAN de la structure pour préparer les virements.');
+    }
+    const bulletins = await bd
+      .selectFrom('bulletin')
+      .innerJoin('salarie', 'salarie.id', 'bulletin.salarieId')
+      .select(['bulletin.id', 'bulletin.document', 'salarie.iban'])
+      .where('bulletin.paieId', '=', paie.id)
+      .orderBy('salarie.nom')
+      .orderBy('salarie.prenom')
+      .execute();
+    const aPayer = bulletins
+      .map((b) => ({ id: b.id, iban: b.iban, document: lireDocument(b.document) }))
+      .filter((b) => b.document.paie.netAPayer > 0);
+    // Un salarié oublié dans la remise ne serait pas payé : mieux vaut refuser et le dire.
+    const sansIban = aPayer.filter((b) => b.iban === null);
+    if (sansIban.length > 0) {
+      const noms = sansIban.map((b) => `${b.document.salarie.prenom} ${b.document.salarie.nom}`);
+      throw new ErreurHttp(409, `IBAN manquant pour : ${noms.join(', ')}.`);
+    }
+    if (aPayer.length === 0) throw new ErreurHttp(409, 'Aucun salaire à virer sur ce mois.');
+    const xml = genererVirements({
+      reference: `PAIE${paie.id}`,
+      periode,
+      dateExecution: paie.datePaiement,
+      creeLe: new Date().toISOString(),
+      donneur: { nom: structure.raisonSociale, iban: structure.iban },
+      virements: aPayer.map((b) => ({
+        reference: b.id,
+        nom: `${b.document.salarie.prenom} ${b.document.salarie.nom}`,
+        iban: b.iban!,
+        montant: b.document.paie.netAPayer,
+      })),
+    });
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="virements-${periode}.xml"`);
+    res.send(xml);
+  });
+
+  routes.get('/paies/:periode/ecritures.txt', async (req, res) => {
+    const structure = await structureDe(bd, utilisateurDe(res));
+    const periode = periodeDe(req.params.periode);
+    const bulletins = await bd
+      .selectFrom('bulletin')
+      .innerJoin('paie', 'paie.id', 'bulletin.paieId')
+      .select(['bulletin.document', 'paie.valideeLe'])
+      .where('paie.structureId', '=', structure.id)
+      .where('paie.periode', '=', periode)
+      .execute();
+    if (bulletins.length === 0) throw introuvable('Paie validée');
+    const documents = bulletins.map((b) => lireDocument(b.document));
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="ecritures-paie-${periode}.txt"`);
+    res.send(genererEcritures(periode, bulletins[0]!.valideeLe, documents));
   });
 
   routes.get('/bulletins/:id.pdf', async (req, res) => {
