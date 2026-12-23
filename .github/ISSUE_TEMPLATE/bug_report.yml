@@ -1,13 +1,13 @@
 name: Rapport de bug
 description: Signalez un bug pour nous aider à améliorer OpenPayFit
-title: "[Bug]: "
-labels: ["bug"]
+title: '[Bug]: '
+labels: ['bug']
 body:
   - type: markdown
     attributes:
       value: |
         Merci de prendre le temps de remplir ce rapport de bug !
-  
+
   - type: input
     id: contact
     attributes:
@@ -16,7 +16,7 @@ body:
       placeholder: ex. email@example.com
     validations:
       required: false
-  
+
   - type: textarea
     id: what-happened
     attributes:
@@ -25,7 +25,7 @@ body:
       placeholder: Dites-nous ce que vous observez !
     validations:
       required: true
-  
+
   - type: dropdown
     id: version
     attributes:
@@ -37,7 +37,7 @@ body:
         - branche develop
     validations:
       required: true
-  
+
   - type: dropdown
     id: browsers
     attributes:
@@ -48,7 +48,7 @@ body:
         - Chrome
         - Safari
         - Microsoft Edge
-  
+
   - type: textarea
     id: logs
     attributes:

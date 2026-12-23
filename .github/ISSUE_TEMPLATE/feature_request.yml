@@ -1,13 +1,13 @@
 name: Demande de fonctionnalité
 description: Suggérez une idée pour OpenPayFit
-title: "[Fonctionnalité]: "
-labels: ["enhancement"]
+title: '[Fonctionnalité]: '
+labels: ['enhancement']
 body:
   - type: markdown
     attributes:
       value: |
         Merci de nous suggérer une nouvelle fonctionnalité !
-  
+
   - type: textarea
     id: problem
     attributes:
@@ -16,7 +16,7 @@ body:
       placeholder: Je suis toujours frustré quand...
     validations:
       required: true
-  
+
   - type: textarea
     id: solution
     attributes:
@@ -24,7 +24,7 @@ body:
       description: Une description claire et concise de ce que vous voulez qu'il se passe.
     validations:
       required: true
-  
+
   - type: textarea
     id: alternatives
     attributes:
@@ -32,7 +32,7 @@ body:
       description: Une description claire et concise des solutions ou fonctionnalités alternatives que vous avez envisagées.
     validations:
       required: false
-  
+
   - type: dropdown
     id: priority
     attributes:
@@ -45,7 +45,7 @@ body:
         - Critique
     validations:
       required: true
-  
+
   - type: checkboxes
     id: terms
     attributes:
