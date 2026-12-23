@@ -11,7 +11,7 @@ import {
   libellePeriode,
   periodeSuivante,
 } from '@openpayfit/paie';
-import type { Cumuls, DocumentBulletin, EntreePaie, Periode } from '@openpayfit/paie';
+import type { Conges, Cumuls, DocumentBulletin, EntreePaie, Periode } from '@openpayfit/paie';
 import type { Base, TableStructure } from '../bd/base';
 import * as contrats from '../contrats';
 import type {
@@ -35,6 +35,7 @@ const VARIABLES_VIDES: Variables = {
   heuresAbsence: 0,
   remboursements: [],
   heuresMajorees: [],
+  conges: [],
 };
 
 const lireDocument = (json: string) => JSON.parse(json) as DocumentBulletin;
@@ -75,12 +76,41 @@ async function cumulsAnterieurs(bd: Base, salarieId: string, periode: Periode): 
   return dernier ? lireDocument(dernier.document).paie.cumuls : CUMULS_VIDES;
 }
 
+/**
+ * Compteurs de congés à la fin du mois précédent : ceux du dernier bulletin validé, quelle
+ * que soit l'année ; à défaut, la situation de départ portée sur la fiche (PAIE-CPA-005).
+ */
+async function congesAnterieurs(
+  bd: Base,
+  salarie: SalarieEnregistre,
+  periode: Periode,
+): Promise<Conges | undefined> {
+  const bulletins = await bd
+    .selectFrom('bulletin')
+    .select('document')
+    .where('salarieId', '=', salarie.id)
+    .where('periode', '<', periode)
+    .orderBy('periode', 'desc')
+    .limit(1)
+    .execute();
+  const compteurs = bulletins[0] && lireDocument(bulletins[0].document).paie.conges?.compteurs;
+  if (compteurs) return compteurs;
+  const depart = salarie.congesInitiaux;
+  if (!depart) return undefined;
+  return {
+    reliquat: 0,
+    precedente: { acquis: depart.acquis, pris: depart.pris, brut: depart.brut },
+    enCours: { acquis: depart.enCours, pris: 0, brut: depart.brutEnCours },
+  };
+}
+
 function entreePaie(
   structure: TableStructure,
   salarie: SalarieEnregistre,
   variables: Variables,
   periode: Periode,
   cumuls: Cumuls,
+  conges: Conges | undefined,
 ): EntreePaie {
   const sante =
     salarie.dispenseSante ||
@@ -106,6 +136,8 @@ function entreePaie(
     primes: variables.primes,
     heuresAbsence: variables.heuresAbsence,
     heuresMajorees: variables.heuresMajorees,
+    conges: variables.conges,
+    congesAnterieurs: conges,
     remboursements: variables.remboursements,
     complementaireSante: sante,
     tauxImpot: salarie.tauxImpot,
@@ -172,7 +204,16 @@ async function calculerLigne(
     salarie: { id: salarie.id, prenom: salarie.prenom, nom: salarie.nom, emploi: salarie.emploi },
     bulletinId: null,
     variables,
-    paie: calculerPaie(entreePaie(structure, salarie, variables, periode, cumuls)),
+    paie: calculerPaie(
+      entreePaie(
+        structure,
+        salarie,
+        variables,
+        periode,
+        cumuls,
+        await congesAnterieurs(bd, salarie, periode),
+      ),
+    ),
   };
 }
 

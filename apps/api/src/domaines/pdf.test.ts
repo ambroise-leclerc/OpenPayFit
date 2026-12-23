@@ -150,4 +150,29 @@ describe('rendu PDF du bulletin', () => {
     expect(surLaLigne('Montant net des HC/HS/RTT exonérées')).toContain('141,52');
     expect(surLaLigne('CSG/CRDS sur heures supplémentaires')).toContain('9,70');
   });
+
+  it('BUL-MEN-004 : un congé figure avec ses dates et son indemnité, et le bulletin rappelle les compteurs', async () => {
+    const document = bulletin({
+      periode: '2026-10',
+      conges: [{ debut: '2026-10-19', fin: '2026-10-24', jours: 600 }],
+      congesAnterieurs: {
+        reliquat: 0,
+        precedente: { acquis: 3_000, pris: 1_200, brut: 0 },
+        enCours: { acquis: 1_000, pris: 0, brut: 0 },
+      },
+    });
+    const fragments = lireTexte(await tampon(genererPdf([document])));
+    const surLaLigne = (libelle: string) => {
+      const y = fragments.find((f) => f.texte.startsWith(libelle))!.y;
+      return fragments.filter((f) => Math.abs(f.y - y) < 1).map((f) => f.texte);
+    };
+    // 2 300 € × 6 / 26 = 530,77 €
+    expect(surLaLigne('Absence pour congés payés du 19/10 au 24/10 (6 j)')).toContain('-530,77');
+    expect(surLaLigne('Indemnité de congés payés du 19/10 au 24/10')).toContain('530,77');
+    const compteurs = fragments.find((f) =>
+      f.texte.startsWith('Congés payés, en jours ouvrables'),
+    )!;
+    expect(compteurs.texte).toContain('acquis à prendre : 12');
+    expect(compteurs.texte).toContain('en cours d’acquisition : 12,5');
+  });
 });

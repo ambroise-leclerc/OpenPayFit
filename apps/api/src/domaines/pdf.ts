@@ -319,6 +319,21 @@ function nets(page: Page, bulletin: DocumentBulletin) {
     { gras: true },
   );
   page.ligne('Cumul annuel du montant brut', { employeur: montant(paie.cumuls.brut) });
+  if (paie.conges) {
+    const { reliquat, precedente, enCours } = paie.conges.compteurs;
+    const jours = (centiemes: number) => String(centiemes / 100).replace('.', ',');
+    const aPrendre = reliquat + Math.max(0, precedente.acquis - precedente.pris);
+    page.y += 6;
+    page.police(false, 7.5, DISCRET);
+    page.doc.text(
+      `Congés payés, en jours ouvrables — acquis à prendre : ${jours(aPrendre)} · ` +
+        `en cours d’acquisition : ${jours(enCours.acquis)} · ` +
+        `pris par anticipation : ${jours(enCours.pris)}`,
+      MARGE + 4,
+      page.y,
+      { lineBreak: false },
+    );
+  }
 }
 
 function mentions(page: Page, projet: boolean) {
