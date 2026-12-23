@@ -13,6 +13,18 @@ export interface Employeur {
   assujettiTaxeApprentissage: boolean;
   /** Taux du versement mobilité de la commune ; 0 si non assujetti. */
   tauxVersementMobilite: Taux;
+  /**
+   * Pour la tranche de 11 à 49 salariés seulement : vrai si l'effectif est inférieur à 20,
+   * seuil de la déduction forfaitaire sur les heures supplémentaires. Faux à défaut.
+   */
+  moinsDe20Salaries?: boolean;
+}
+
+/** Heures supplémentaires (temps plein) ou complémentaires (temps partiel) d'un même taux de majoration. */
+export interface HeuresMajorees {
+  heures: CentiHeures;
+  /** Majoration, en millièmes de pour cent : 25 000 pour 25 %. */
+  majoration: Taux;
 }
 
 export interface LigneLibre {
@@ -37,6 +49,13 @@ export interface Cumuls {
   reductionGenerale: Centimes;
   netImposable: Centimes;
   impot: Centimes;
+  /**
+   * Rémunération brute d'heures supplémentaires déjà exonérée d'impôt dans l'année.
+   * Absent des bulletins antérieurs à la prise en charge de ces heures : vaut alors 0.
+   */
+  heuresExonerees?: Centimes;
+  /** Même cumul, net de CSG déductible : c'est le montant porté sur le bulletin. */
+  netExonere?: Centimes;
 }
 
 export const CUMULS_VIDES: Cumuls = {
@@ -59,6 +78,8 @@ export interface EntreePaie {
   primes: LigneLibre[];
   /** Heures d'absence non rémunérées sur le mois. */
   heuresAbsence: CentiHeures;
+  /** Heures supplémentaires ou complémentaires du mois, par taux de majoration. */
+  heuresMajorees?: HeuresMajorees[];
   /** Sommes non soumises ajoutées au net (remboursement de frais, de transport…). */
   remboursements: LigneLibre[];
   complementaireSante: ComplementaireSante | null;
@@ -140,6 +161,20 @@ export interface ResultatPaie {
   netAPayer: Centimes;
   /** Montant positif des allègements de cotisations patronales. */
   allegements: Centimes;
+  /**
+   * Effets des heures supplémentaires ou complémentaires du mois ; absent s'il n'y en a pas
+   * et sur les bulletins antérieurs à leur prise en charge.
+   */
+  heuresMajorees?: {
+    heures: CentiHeures;
+    remuneration: Centimes;
+    /** Réduction de cotisations salariales, montant positif. */
+    reductionSalariale: Centimes;
+    /** Déduction forfaitaire patronale, montant positif. */
+    deductionPatronale: Centimes;
+    /** Part de la rémunération exonérée d'impôt sur le revenu, nette de CSG déductible. */
+    netExonere: Centimes;
+  };
   totalVerseEmployeur: Centimes;
   cumuls: Cumuls;
   avertissements: string[];
