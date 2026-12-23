@@ -1,0 +1,156 @@
+.fil {
+  margin: 0 0 0.4rem !important;
+  font-size: 0.9rem;
+}
+
+.totaux {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin: 1.25rem 0;
+}
+
+.totaux div {
+  padding: 1rem 1.2rem;
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--rayon);
+}
+
+.totaux dt {
+  font-size: 0.85rem;
+  color: var(--encre-douce);
+}
+
+.totaux dd {
+  margin: 0.15rem 0 0;
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.lignes {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0 0 1.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.ligne {
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--rayon);
+}
+
+.resume {
+  display: grid;
+  grid-template-columns: 1fr 7rem 7.5rem 9.5rem;
+  gap: 0.5rem 1.25rem;
+  align-items: center;
+  padding: 0.9rem 1.1rem;
+}
+
+.identite {
+  display: grid;
+  min-width: 0;
+}
+
+.identite small,
+.montant small {
+  font-size: 0.82rem;
+  font-weight: 400;
+  color: var(--encre-douce);
+}
+
+.montant {
+  display: grid;
+  justify-items: end;
+  white-space: nowrap;
+}
+
+.net {
+  font-weight: 700;
+}
+
+.actions {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.avertissements {
+  margin: 0;
+  padding: 0.6rem 1.1rem 0.6rem 2.2rem;
+  border-top: 1px solid var(--trait);
+  background: var(--soleil-pale);
+  font-size: 0.88rem;
+}
+
+.avertissements:last-child {
+  border-radius: 0 0 var(--rayon) var(--rayon);
+}
+
+.ajustement {
+  display: grid;
+  gap: 1rem;
+  padding: 1.1rem;
+  border-top: 1px solid var(--trait);
+  background: var(--fond);
+  border-radius: 0 0 var(--rayon) var(--rayon);
+}
+
+.champs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.boutons {
+  display: flex;
+  gap: 0.6rem;
+  justify-content: flex-end;
+}
+
+.validation {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 1rem 1.5rem;
+  align-items: end;
+}
+
+.validation p {
+  color: var(--encre-douce);
+}
+
+.rouvrir {
+  margin-top: 1.5rem;
+  font-size: 0.92rem;
+  color: var(--encre-douce);
+}
+
+@media (max-width: 46rem) {
+  .resume {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .identite,
+  .actions {
+    grid-column: 1 / -1;
+  }
+
+  .actions {
+    justify-content: flex-start;
+  }
+
+  .montant {
+    justify-items: start;
+  }
+
+  .validation {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+}
