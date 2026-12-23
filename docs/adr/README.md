@@ -13,5 +13,7 @@
 | [0007](0007-perimetre-recentre-sur-la-paie.md) | Recentrer le périmètre sur la paie mensuelle | accepté | 2026-12-23 |
 | [0008](0008-monorepo-et-outillage-unique.md) | Un monorepo et un outillage unique | accepté | 2026-12-23 |
 | [0009](0009-vocabulaire-metier-en-francais.md) | Un vocabulaire métier en français dans le code | accepté | 2026-12-23 |
+| [0010](0010-courriels-par-smtp-facultatifs.md) | Courriels par SMTP, facultatifs | accepté | 2026-12-23 |
+| [0011](0011-suites-donnees-a-la-feuille-de-route-de-la-version-0-1.md) | Suites données à la feuille de route de la version 0.1 | accepté | 2026-12-23 |
 
 Créer une entrée : `npm run adr:new -- "Titre"`. Les règles du jeu sont décrites dans [ADR-0001](0001-registre-de-decisions-et-specifications.md).
