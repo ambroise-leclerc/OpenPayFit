@@ -4,6 +4,7 @@ import { Accueil } from './pages/Accueil';
 import { Connexion } from './pages/Connexion';
 import { Demarrage } from './pages/Demarrage';
 import { FicheSalarie } from './pages/FicheSalarie';
+import { MotDePasse } from './pages/MotDePasse';
 import { PaieMois } from './pages/PaieMois';
 import { Salaries } from './pages/Salaries';
 import { ReglagesStructure } from './pages/ReglagesStructure';
@@ -21,6 +22,8 @@ export function Application() {
       <Routes>
         <Route path="/connexion" element={<Connexion mode="connexion" />} />
         <Route path="/inscription" element={<Connexion mode="inscription" />} />
+        <Route path="/mot-de-passe-oublie" element={<MotDePasse />} />
+        <Route path="/reinitialisation" element={<MotDePasse />} />
         <Route path="*" element={<Navigate to="/connexion" replace />} />
       </Routes>
     );

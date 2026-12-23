@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Structure } from '@openpayfit/api/contrats';
 import { api, ErreurRequete } from '../api';
-import { ecrireMontant, ecrireTaux, lireMontant, lireTaux } from '../format';
+import { ecrireIban, ecrireMontant, ecrireTaux, lireMontant, lireTaux } from '../format';
 import { useSession } from '../session';
 import { Bouton, Case, Champ, Message, Section, Segments, ui } from '../ui/ui';
 
@@ -18,10 +18,12 @@ interface Saisie {
   effectif: Structure['effectif'];
   tauxAtmp: string;
   assujettiTaxeApprentissage: boolean;
+  moinsDeVingtSalaries: boolean;
   tauxVersementMobilite: string;
   mutuelle: boolean;
   partSalariale: string;
   partPatronale: string;
+  iban: string;
 }
 
 function saisieInitiale(structure: Structure | null): Saisie {
@@ -37,10 +39,12 @@ function saisieInitiale(structure: Structure | null): Saisie {
     effectif: structure?.effectif ?? 'moins_11',
     tauxAtmp: structure ? ecrireTaux(structure.tauxAtmp) : '',
     assujettiTaxeApprentissage: structure?.assujettiTaxeApprentissage ?? true,
+    moinsDeVingtSalaries: structure?.moinsDeVingtSalaries ?? false,
     tauxVersementMobilite: ecrireTaux(structure?.tauxVersementMobilite ?? 0),
     mutuelle: structure ? structure.complementaireSante !== null : false,
     partSalariale: ecrireMontant(structure?.complementaireSante?.partSalariale ?? 0),
     partPatronale: ecrireMontant(structure?.complementaireSante?.partPatronale ?? 0),
+    iban: ecrireIban(structure?.iban ?? null),
   };
 }
 
@@ -95,10 +99,12 @@ export function FormulaireStructure({ libelleAction, onEnregistre }: Props) {
           effectif: saisie.effectif,
           tauxAtmp: tauxAtmp!,
           assujettiTaxeApprentissage: saisie.assujettiTaxeApprentissage,
+          moinsDeVingtSalaries: saisie.effectif === 'de_11_a_49' && saisie.moinsDeVingtSalaries,
           tauxVersementMobilite: tauxVersementMobilite!,
           complementaireSante: saisie.mutuelle
             ? { partSalariale: partSalariale!, partPatronale: partPatronale! }
             : null,
+          iban: saisie.iban.trim() === '' ? null : saisie.iban,
         }),
       );
       definirEnregistre(true);
@@ -152,7 +158,7 @@ export function FormulaireStructure({ libelleAction, onEnregistre }: Props) {
           value={saisie.codeNaf}
           onChange={modifier('codeNaf')}
           erreur={champs.codeNaf}
-          aide="Par exemple 9499Z."
+          aide="Par exemple 9499Z. À partir de janvier 2027, indiquez le code de la nomenclature NAF 2025 communiqué par l’Insee."
         />
         <Champ
           className={ui.large}
@@ -202,6 +208,16 @@ export function FormulaireStructure({ libelleAction, onEnregistre }: Props) {
             ]}
           />
         </div>
+        {saisie.effectif === 'de_11_a_49' && (
+          <div className={ui.large}>
+            <Case
+              libelle="Moins de 20 salariés"
+              aide="Ce seuil fixe l’allègement patronal sur les heures supplémentaires : 1,50 € par heure en dessous de 20 salariés, 0,50 € à partir de 20."
+              cochee={saisie.moinsDeVingtSalaries}
+              onChange={modifier('moinsDeVingtSalaries')}
+            />
+          </div>
+        )}
         <Champ
           libelle="Taux accidents du travail"
           value={saisie.tauxAtmp}
@@ -258,6 +274,23 @@ export function FormulaireStructure({ libelleAction, onEnregistre }: Props) {
             />
           </>
         )}
+      </Section>
+
+      <Section
+        titre="Compte bancaire"
+        intro="Facultatif : il sert à préparer le fichier de virements des salaires pour votre banque."
+      >
+        <div className={ui.large}>
+          <Champ
+            libelle="IBAN de la structure"
+            value={saisie.iban}
+            onChange={modifier('iban')}
+            erreur={champs.iban}
+            autoComplete="off"
+            spellCheck={false}
+            aide="Il figure sur votre relevé d’identité bancaire."
+          />
+        </div>
       </Section>
 
       <div className={ui.actions}>

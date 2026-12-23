@@ -7,6 +7,7 @@ import { api, ErreurRequete } from '../api';
 import { useDonnees } from '../donnees';
 import {
   ecrireHeures,
+  ecrireIban,
   ecrireMontant,
   ecrireTaux,
   hebdomadaire,
@@ -36,6 +37,7 @@ interface Saisie {
   salaireBase: string;
   tauxImpot: string;
   dispenseSante: boolean;
+  iban: string;
 }
 
 function saisieInitiale(salarie: SalarieEnregistre | undefined, prochainMatricule: string): Saisie {
@@ -60,6 +62,7 @@ function saisieInitiale(salarie: SalarieEnregistre | undefined, prochainMatricul
         ? ''
         : ecrireTaux(salarie.tauxImpot),
     dispenseSante: salarie?.dispenseSante ?? false,
+    iban: ecrireIban(salarie?.iban ?? null),
   };
 }
 
@@ -117,6 +120,7 @@ function Formulaire({
       salaireBase: salaireBase!,
       tauxImpot,
       dispenseSante: saisie.dispenseSante,
+      iban: saisie.iban.trim() === '' ? null : saisie.iban,
     };
     definirEnCours(true);
     try {
@@ -282,6 +286,22 @@ function Formulaire({
             />
           </div>
         )}
+      </Section>
+
+      <Section
+        titre="Paiement"
+        intro="Facultatif : pour inclure ce salarié dans le fichier de virements."
+      >
+        <div className={ui.large}>
+          <Champ
+            libelle="IBAN du salarié"
+            value={saisie.iban}
+            onChange={modifier('iban')}
+            erreur={champs.iban}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
       </Section>
 
       <div className={ui.actions}>

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { bornesPeriode, estPeriode, formaterEuros, libellePeriode } from '@openpayfit/paie';
 import type { LignePaie, Paie, Variables } from '@openpayfit/api/contrats';
-import { api, ErreurRequete, liens } from '../api';
+import { api, ErreurRequete, liens, telechargerVirements } from '../api';
 import { useDonnees } from '../donnees';
 import { ecrireHeures, ecrireMontant, lireHeures, lireMontant } from '../format';
 import { Bouton, Carte, Champ, Chargement, Message, ui } from '../ui/ui';
@@ -10,6 +10,9 @@ import styles from './PaieMois.module.css';
 
 const total = (lignes: LignePaie[], valeur: (ligne: LignePaie) => number) =>
   lignes.reduce((somme, ligne) => somme + valeur(ligne), 0);
+
+/** Durée légale mensuelle d'un temps plein, en centièmes d'heure. */
+const DUREE_LEGALE = 15_167;
 
 interface PropsAjustement {
   periode: string;
@@ -33,11 +36,20 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
     variables.remboursements[0]?.libelle ?? 'Frais de transports',
   );
   const [frais, definirFrais] = useState(ecrireMontant(variables.remboursements[0]?.montant ?? 0));
+  // Temps partiel : heures complémentaires (10 % puis 25 %) ; temps plein : supplémentaires (25 % puis 50 %).
+  const tempsPartiel = (ligne.paie.remuneration[0]?.quantite ?? DUREE_LEGALE) < DUREE_LEGALE;
+  const majorations = tempsPartiel ? ([10_000, 25_000] as const) : ([25_000, 50_000] as const);
+  const heuresA = (majoration: number) =>
+    ecrireHeures(variables.heuresMajorees.find((h) => h.majoration === majoration)?.heures ?? 0);
+  const [heures1, definirHeures1] = useState(heuresA(majorations[0]));
+  const [heures2, definirHeures2] = useState(heuresA(majorations[1]));
   const [champs, definirChamps] = useState<Record<string, string>>({});
   const [erreur, definirErreur] = useState<string | null>(null);
   const [enCours, definirEnCours] = useState(false);
 
   async function enregistrer() {
+    const majorees1 = lireHeures(heures1 || '0');
+    const majorees2 = lireHeures(heures2 || '0');
     const montantPrime = lireMontant(prime || '0');
     const heuresAbsence = lireHeures(absence || '0');
     const montantFrais = lireMontant(frais || '0');
@@ -45,6 +57,8 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
     if (montantPrime === null) locales.prime = 'Montant invalide.';
     if (heuresAbsence === null) locales.heuresAbsence = 'Nombre d’heures invalide.';
     if (montantFrais === null) locales.frais = 'Montant invalide.';
+    if (majorees1 === null) locales.heures1 = 'Nombre d’heures invalide.';
+    if (majorees2 === null) locales.heures2 = 'Nombre d’heures invalide.';
     definirChamps(locales);
     definirErreur(null);
     if (Object.keys(locales).length > 0) return;
@@ -57,6 +71,14 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
       remboursements: montantFrais
         ? [{ libelle: libelleFrais, montant: montantFrais }, ...variables.remboursements.slice(1)]
         : [],
+      heuresMajorees: [
+        { heures: majorees1!, majoration: majorations[0] },
+        { heures: majorees2!, majoration: majorations[1] },
+        // Les majorations conventionnelles saisies autrement sont conservées.
+        ...variables.heuresMajorees.filter(
+          (h) => h.majoration !== majorations[0] && h.majoration !== majorations[1],
+        ),
+      ].filter((h) => h.heures > 0),
     };
     definirEnCours(true);
     try {
@@ -93,6 +115,32 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
           unite="h"
           inputMode="decimal"
           aide="Congé sans solde, absence injustifiée…"
+        />
+        <Champ
+          libelle={`Heures ${tempsPartiel ? 'complémentaires' : 'supplémentaires'} à ${majorations[0] / 1000} %`}
+          value={heures1}
+          onChange={definirHeures1}
+          erreur={champs.heures1}
+          unite="h"
+          inputMode="decimal"
+          aide={
+            tempsPartiel
+              ? 'Jusqu’au dixième des heures du contrat.'
+              : 'Les huit premières de chaque semaine, de la 36e à la 43e.'
+          }
+        />
+        <Champ
+          libelle={`Heures ${tempsPartiel ? 'complémentaires' : 'supplémentaires'} à ${majorations[1] / 1000} %`}
+          value={heures2}
+          onChange={definirHeures2}
+          erreur={champs.heures2}
+          unite="h"
+          inputMode="decimal"
+          aide={
+            tempsPartiel
+              ? 'Au-delà du dixième, si un accord le permet.'
+              : 'À partir de la 44e heure de la semaine.'
+          }
         />
         <Champ
           libelle="Intitulé du remboursement"
@@ -287,6 +335,15 @@ function Contenu({ periode }: { periode: string }) {
     }
   }
 
+  async function virements() {
+    definirErreurAction(null);
+    try {
+      await telechargerVirements(periode);
+    } catch (cause) {
+      definirErreurAction(cause instanceof ErreurRequete ? cause.message : 'Erreur inattendue.');
+    }
+  }
+
   return (
     <>
       <div className={ui.entete}>
@@ -315,7 +372,14 @@ function Contenu({ periode }: { periode: string }) {
 
       {validee && (
         <Message ton="succes">
-          Les bulletins sont prêts. Il vous reste à les remettre et à virer les salaires.
+          Les bulletins sont prêts. Il vous reste à les remettre et à virer les salaires.{' '}
+          <button type="button" className={styles.lien} onClick={() => void virements()}>
+            Télécharger le fichier de virements pour la banque
+          </button>
+          {' · '}
+          <a href={liens.ecritures(periode)} download className={styles.lien}>
+            Télécharger les écritures pour la comptabilité
+          </a>
         </Message>
       )}
 
