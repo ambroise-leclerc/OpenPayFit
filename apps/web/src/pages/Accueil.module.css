@@ -1,0 +1,69 @@
+.aLaUne {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  padding-block: clamp(1.5rem, 1rem + 2vw, 2.5rem);
+  background:
+    radial-gradient(circle at 100% 0, var(--soleil-pale), transparent 45%), var(--surface);
+}
+
+.aLaUne h2 {
+  font-size: clamp(1.4rem, 1.1rem + 1.2vw, 1.8rem);
+}
+
+.aLaUne p {
+  max-width: 36rem;
+  color: var(--encre-douce);
+}
+
+.aLaUne a {
+  margin-top: 0.6rem;
+}
+
+.aLaUne .surtitre {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.historique {
+  margin-top: 2.5rem;
+}
+
+.historique ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.historique li {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.3fr 1.3fr auto;
+  gap: 0.25rem 1rem;
+  align-items: center;
+  padding: 0.8rem 1.1rem;
+  background: var(--surface);
+  border: 1px solid var(--trait);
+  border-radius: var(--rayon);
+}
+
+.historique small {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--encre-douce);
+}
+
+.mois {
+  font-weight: 700;
+  color: var(--encre);
+}
+
+@media (max-width: 44rem) {
+  .historique li {
+    grid-template-columns: 1fr 1fr;
+  }
+}
