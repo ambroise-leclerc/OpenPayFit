@@ -4,7 +4,7 @@ import { bornesPeriode, estPeriode, formaterEuros, libellePeriode } from '@openp
 import type { LignePaie, Paie, Variables } from '@openpayfit/api/contrats';
 import { api, ErreurRequete, liens, telechargerVirements } from '../api';
 import { useDonnees } from '../donnees';
-import { ecrireHeures, ecrireMontant, lireHeures, lireMontant } from '../format';
+import { ecrireHeures, ecrireMontant, joursOuvrables, lireHeures, lireMontant } from '../format';
 import { Bouton, Carte, Champ, Chargement, Message, ui } from '../ui/ui';
 import styles from './PaieMois.module.css';
 
@@ -13,6 +13,14 @@ const total = (lignes: LignePaie[], valeur: (ligne: LignePaie) => number) =>
 
 /** Durée légale mensuelle d'un temps plein, en centièmes d'heure. */
 const DUREE_LEGALE = 15_167;
+
+/** Jours de congés acquis restant à prendre, en centièmes, congés du mois déduits. */
+function joursAPrendre(ligne: LignePaie): number {
+  const compteurs = ligne.paie.conges?.compteurs;
+  if (!compteurs) return 0;
+  const { reliquat, precedente } = compteurs;
+  return reliquat + Math.max(0, precedente.acquis - precedente.pris);
+}
 
 interface PropsAjustement {
   periode: string;
@@ -43,11 +51,23 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
     ecrireHeures(variables.heuresMajorees.find((h) => h.majoration === majoration)?.heures ?? 0);
   const [heures1, definirHeures1] = useState(heuresA(majorations[0]));
   const [heures2, definirHeures2] = useState(heuresA(majorations[1]));
+  const conge = variables.conges[0];
+  const [congeDebut, definirCongeDebut] = useState(conge?.debut ?? '');
+  const [congeFin, definirCongeFin] = useState(conge?.fin ?? '');
+  const [congeJours, definirCongeJours] = useState(conge ? ecrireHeures(conge.jours) : '');
+  /** Propose le décompte dès que les deux dates sont connues ; il reste modifiable. */
+  const dater = (debut: string, fin: string) => {
+    definirCongeDebut(debut);
+    definirCongeFin(fin);
+    if (debut && fin && fin >= debut) definirCongeJours(String(joursOuvrables(debut, fin)));
+  };
   const [champs, definirChamps] = useState<Record<string, string>>({});
   const [erreur, definirErreur] = useState<string | null>(null);
   const [enCours, definirEnCours] = useState(false);
 
   async function enregistrer() {
+    const avecConge = congeDebut !== '' || congeFin !== '';
+    const joursConge = lireHeures(congeJours || '0');
     const majorees1 = lireHeures(heures1 || '0');
     const majorees2 = lireHeures(heures2 || '0');
     const montantPrime = lireMontant(prime || '0');
@@ -57,6 +77,10 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
     if (montantPrime === null) locales.prime = 'Montant invalide.';
     if (heuresAbsence === null) locales.heuresAbsence = 'Nombre d’heures invalide.';
     if (montantFrais === null) locales.frais = 'Montant invalide.';
+    if (avecConge && (!congeDebut || !congeFin || congeFin < congeDebut)) {
+      locales.conge = 'Indiquez le premier et le dernier jour du congé.';
+    }
+    if (avecConge && !joursConge) locales.congeJours = 'Indiquez le nombre de jours décomptés.';
     if (majorees1 === null) locales.heures1 = 'Nombre d’heures invalide.';
     if (majorees2 === null) locales.heures2 = 'Nombre d’heures invalide.';
     definirChamps(locales);
@@ -79,6 +103,9 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
           (h) => h.majoration !== majorations[0] && h.majoration !== majorations[1],
         ),
       ].filter((h) => h.heures > 0),
+      conges: avecConge
+        ? [{ debut: congeDebut, fin: congeFin, jours: joursConge! }, ...variables.conges.slice(1)]
+        : [],
     };
     definirEnCours(true);
     try {
@@ -141,6 +168,30 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
               ? 'Au-delà du dixième, si un accord le permet.'
               : 'À partir de la 44e heure de la semaine.'
           }
+        />
+        <Champ
+          libelle="Congés payés du"
+          type="date"
+          value={congeDebut}
+          onChange={(valeur) => dater(valeur, congeFin)}
+          erreur={champs.conge ?? champs['conges.0.debut']}
+          aide={`À prendre : ${ecrireHeures(joursAPrendre(ligne))} j ouvrables.`}
+        />
+        <Champ
+          libelle="au (dernier jour d’absence)"
+          type="date"
+          value={congeFin}
+          onChange={(valeur) => dater(congeDebut, valeur)}
+          erreur={champs['conges.0.fin']}
+        />
+        <Champ
+          libelle="Jours ouvrables décomptés"
+          value={congeJours}
+          onChange={definirCongeJours}
+          erreur={champs.congeJours ?? champs['conges.0.jours']}
+          unite="j"
+          inputMode="decimal"
+          aide="Du lundi au samedi ; retirez les jours fériés chômés."
         />
         <Champ
           libelle="Intitulé du remboursement"

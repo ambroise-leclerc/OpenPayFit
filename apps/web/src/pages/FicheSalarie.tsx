@@ -38,7 +38,14 @@ interface Saisie {
   tauxImpot: string;
   dispenseSante: boolean;
   iban: string;
+  congesAcquis: string;
+  congesPris: string;
+  congesBrut: string;
+  congesEnCours: string;
+  congesBrutEnCours: string;
 }
+
+const jours = (centiemes: number | undefined) => (centiemes ? ecrireHeures(centiemes) : '');
 
 function saisieInitiale(salarie: SalarieEnregistre | undefined, prochainMatricule: string): Saisie {
   return {
@@ -63,6 +70,13 @@ function saisieInitiale(salarie: SalarieEnregistre | undefined, prochainMatricul
         : ecrireTaux(salarie.tauxImpot),
     dispenseSante: salarie?.dispenseSante ?? false,
     iban: ecrireIban(salarie?.iban ?? null),
+    congesAcquis: jours(salarie?.congesInitiaux?.acquis),
+    congesPris: jours(salarie?.congesInitiaux?.pris),
+    congesBrut: salarie?.congesInitiaux?.brut ? ecrireMontant(salarie.congesInitiaux.brut) : '',
+    congesEnCours: jours(salarie?.congesInitiaux?.enCours),
+    congesBrutEnCours: salarie?.congesInitiaux?.brutEnCours
+      ? ecrireMontant(salarie.congesInitiaux.brutEnCours)
+      : '',
   };
 }
 
@@ -98,6 +112,17 @@ function Formulaire({
     if (salaireBase === null) locales.salaireBase = 'Indiquez un montant, par exemple 1 850,00.';
     if (saisie.tauxImpot.trim() !== '' && tauxImpot === null) locales.tauxImpot = 'Taux invalide.';
     if (!saisie.dateEntree) locales.dateEntree = 'Date requise.';
+    // Situation de départ des congés : tout vide vaut « part de zéro ».
+    const conges = {
+      acquis: lireHeures(saisie.congesAcquis || '0'),
+      pris: lireHeures(saisie.congesPris || '0'),
+      brut: lireMontant(saisie.congesBrut || '0'),
+      enCours: lireHeures(saisie.congesEnCours || '0'),
+      brutEnCours: lireMontant(saisie.congesBrutEnCours || '0'),
+    };
+    if (Object.values(conges).some((valeur) => valeur === null)) {
+      locales.conges = 'Vérifiez les nombres saisis pour les congés.';
+    }
     definirChamps(locales);
     definirErreur(null);
     if (Object.keys(locales).length > 0) return;
@@ -121,6 +146,9 @@ function Formulaire({
       tauxImpot,
       dispenseSante: saisie.dispenseSante,
       iban: saisie.iban.trim() === '' ? null : saisie.iban,
+      congesInitiaux: Object.values(conges).some(Boolean)
+        ? (conges as NonNullable<Salarie['congesInitiaux']>)
+        : null,
     };
     definirEnCours(true);
     try {
@@ -286,6 +314,54 @@ function Formulaire({
             />
           </div>
         )}
+      </Section>
+
+      <Section
+        titre="Congés payés"
+        intro="À remplir seulement si le salarié était déjà en poste avant votre première paie ici. Ensuite, les compteurs se tiennent à jour seuls."
+      >
+        <Champ
+          libelle="Jours acquis sur la période close"
+          value={saisie.congesAcquis}
+          onChange={modifier('congesAcquis')}
+          erreur={champs.conges ?? champs['congesInitiaux.acquis']}
+          unite="j"
+          inputMode="decimal"
+          aide="Jours ouvrables acquis du 1er juin au 31 mai derniers ; 30 pour une année complète."
+        />
+        <Champ
+          libelle="Dont déjà pris"
+          value={saisie.congesPris}
+          onChange={modifier('congesPris')}
+          erreur={champs['congesInitiaux.pris']}
+          unite="j"
+          inputMode="decimal"
+        />
+        <Champ
+          libelle="Jours en cours d’acquisition"
+          value={saisie.congesEnCours}
+          onChange={modifier('congesEnCours')}
+          erreur={champs['congesInitiaux.enCours']}
+          unite="j"
+          inputMode="decimal"
+          aide="2,5 jours par mois depuis le 1er juin dernier."
+        />
+        <Champ
+          libelle="Brut de la période close"
+          value={saisie.congesBrut}
+          onChange={modifier('congesBrut')}
+          unite="€"
+          inputMode="decimal"
+          aide="Facultatif. Sert à vérifier si la règle du dixième est plus favorable que le maintien du salaire."
+        />
+        <Champ
+          libelle="Brut depuis le 1er juin dernier"
+          value={saisie.congesBrutEnCours}
+          onChange={modifier('congesBrutEnCours')}
+          unite="€"
+          inputMode="decimal"
+          aide="Facultatif, pour la même vérification."
+        />
       </Section>
 
       <Section

@@ -3,6 +3,7 @@ import {
   ecrireMontant,
   ecrireTaux,
   hebdomadaire,
+  joursOuvrables,
   lireHeures,
   lireMontant,
   lireTaux,
@@ -33,5 +34,12 @@ describe('saisie des nombres', () => {
     expect(lireHeures('17,5')).toBe(1_750);
     expect(mensualiser(3_500)).toBe(15_167);
     expect(hebdomadaire(15_167)).toBe(35);
+  });
+
+  it('IHM-FMT-002 : compte les jours ouvrables d’un congé, dimanches exclus', () => {
+    // Du lundi 3 au samedi 15 août 2026 : deux semaines de six jours.
+    expect(joursOuvrables('2026-08-03', '2026-08-15')).toBe(12);
+    expect(joursOuvrables('2026-08-08', '2026-08-10')).toBe(2);
+    expect(joursOuvrables('2026-08-09', '2026-08-09')).toBe(0);
   });
 });

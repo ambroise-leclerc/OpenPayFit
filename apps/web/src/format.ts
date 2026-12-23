@@ -34,3 +34,16 @@ export const majuscule = (texte: string) => texte.charAt(0).toUpperCase() + text
 
 /** IBAN par groupes de quatre caractères, comme sur un relevé d'identité bancaire. */
 export const ecrireIban = (iban: string | null) => (iban ?? '').replace(/(.{4})(?=.)/g, '$1 ');
+
+/**
+ * Jours ouvrables entre deux dates incluses : tous les jours sauf les dimanches.
+ * Les jours fériés chômés ne sont pas connus ici ; l'utilisateur corrige le nombre proposé.
+ */
+export function joursOuvrables(debut: string, fin: string): number {
+  const dernier = Date.parse(`${fin}T00:00:00Z`);
+  let jours = 0;
+  for (let jour = Date.parse(`${debut}T00:00:00Z`); jour <= dernier; jour += 86_400_000) {
+    if (new Date(jour).getUTCDay() !== 0) jours += 1;
+  }
+  return jours;
+}
