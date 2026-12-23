@@ -27,6 +27,7 @@ export function versSalarie(ligne: Selectable<TableSalarie>): SalarieEnregistre 
     salaireBase: ligne.salaireBase,
     tauxImpot: ligne.tauxImpot,
     dispenseSante: ligne.dispenseSante === 1,
+    iban: ligne.iban,
   };
 }
 

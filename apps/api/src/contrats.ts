@@ -28,8 +28,23 @@ function nirValide(nir: string): boolean {
   return 97 - Number(BigInt(numerique) % 97n) === Number(nir.slice(13));
 }
 
+/** IBAN : contrôle ISO 13616 (les quatre premiers caractères en fin, modulo 97 égal à 1). */
+function ibanValide(iban: string): boolean {
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/.test(iban)) return false;
+  const chiffres = (iban.slice(4) + iban.slice(0, 4)).replace(/[A-Z]/g, (lettre) =>
+    String(lettre.charCodeAt(0) - 55),
+  );
+  return BigInt(chiffres) % 97n === 1n;
+}
+
 const sansEspaces = (valeur: unknown) =>
   typeof valeur === 'string' ? valeur.replace(/\s/g, '').toUpperCase() : valeur;
+
+/** Compte bancaire facultatif : une saisie vide vaut « non renseigné ». */
+const iban = z.preprocess((valeur) => {
+  const nettoye = sansEspaces(valeur ?? null);
+  return nettoye === '' ? null : nettoye;
+}, z.string().refine(ibanValide, 'Cet IBAN n’est pas valide.').nullable());
 
 export const inscription = z.object({
   nom: texte(),
@@ -40,6 +55,13 @@ export type Inscription = z.infer<typeof inscription>;
 
 export const connexion = z.object({ email: z.string().max(200), motDePasse: z.string().max(200) });
 export type Connexion = z.infer<typeof connexion>;
+
+export const oubliMotDePasse = z.object({ email: z.string().trim().max(200) });
+export const reinitialisation = z.object({
+  jeton: z.string().min(20).max(200),
+  motDePasse: z.string().min(10, 'Au moins 10 caractères.').max(200),
+});
+export type Reinitialisation = z.infer<typeof reinitialisation>;
 
 export const structure = z.object({
   raisonSociale: texte(),
@@ -59,9 +81,13 @@ export const structure = z.object({
   effectif: z.enum(['moins_11', 'de_11_a_49', '50_et_plus']),
   tauxAtmp: taux,
   assujettiTaxeApprentissage: z.boolean(),
+  /** Utile entre 11 et 49 salariés : seuil de la déduction sur les heures supplémentaires. */
+  moinsDeVingtSalaries: z.boolean().default(false),
   tauxVersementMobilite: taux,
   /** null : pas de complémentaire santé collective. */
   complementaireSante: z.object({ partSalariale: centimes, partPatronale: centimes }).nullable(),
+  /** Compte débité par les virements de salaires ; null tant qu'il n'est pas renseigné. */
+  iban,
 });
 export type Structure = z.infer<typeof structure>;
 
@@ -93,6 +119,8 @@ export const salarie = z
     salaireBase: centimes,
     tauxImpot: taux.nullable(),
     dispenseSante: z.boolean(),
+    /** Compte sur lequel le salaire est viré ; null si le salarié est payé autrement. */
+    iban,
   })
   .refine((s) => s.dateSortie === null || s.dateSortie >= s.dateEntree, {
     path: ['dateSortie'],
@@ -110,6 +138,16 @@ export const variables = z.object({
   primes: z.array(ligneLibre).max(10),
   heuresAbsence: z.number().int().min(0).max(20_000),
   remboursements: z.array(ligneLibre).max(10),
+  /** Heures supplémentaires (temps plein) ou complémentaires (temps partiel), par majoration. */
+  heuresMajorees: z
+    .array(
+      z.object({
+        heures: z.number().int().min(1).max(20_000),
+        majoration: z.number().int().min(10_000, 'Majoration d’au moins 10 %.').max(100_000),
+      }),
+    )
+    .max(4)
+    .default([]),
 });
 export type Variables = z.infer<typeof variables>;
 

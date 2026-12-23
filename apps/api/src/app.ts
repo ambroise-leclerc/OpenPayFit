@@ -9,15 +9,26 @@ import { routesPaies } from './domaines/paies';
 import { routesSalaries } from './domaines/salaries';
 import { ErreurHttp, gererErreurs } from './http/erreurs';
 import { exigerSession } from './http/session';
+import { messagerieJournal } from './messagerie';
+import type { Messagerie } from './messagerie';
 
 export interface Options {
   bd: Base;
   production?: boolean;
   /** Dossier de l'interface compilée ; servi s'il existe. */
   dossierInterface?: string;
+  messagerie?: Messagerie;
+  /** Adresse publique, pour les liens envoyés par courriel. */
+  urlPublique?: string;
 }
 
-export function creerApp({ bd, production = false, dossierInterface }: Options): Express {
+export function creerApp({
+  bd,
+  production = false,
+  dossierInterface,
+  messagerie = messagerieJournal,
+  urlPublique = 'http://localhost:5173',
+}: Options): Express {
   const app = express();
   app.disable('x-powered-by');
   if (production) app.set('trust proxy', 1);
@@ -37,9 +48,9 @@ export function creerApp({ bd, production = false, dossierInterface }: Options):
   api.get('/sante', (_req, res) => {
     res.json({ etat: 'ok' });
   });
-  api.use(routesComptes(bd, { production }));
+  api.use(routesComptes(bd, { production, messagerie, urlPublique }));
   api.use('/salaries', exigerSession(bd), routesSalaries(bd));
-  api.use(exigerSession(bd), routesPaies(bd));
+  api.use(exigerSession(bd), routesPaies(bd, messagerie));
   api.use(() => {
     throw new ErreurHttp(404, 'Ressource introuvable.');
   });

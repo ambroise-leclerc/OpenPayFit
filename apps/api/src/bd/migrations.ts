@@ -92,4 +92,27 @@ export const MIGRATIONS: ReadonlyArray<{ nom: string; sql: string }> = [
       CREATE INDEX bulletin_par_salarie ON bulletin (salarie_id, periode);
     `,
   },
+  {
+    nom: '0002_comptes_bancaires',
+    sql: `
+      ALTER TABLE structure ADD COLUMN iban TEXT;
+      ALTER TABLE salarie ADD COLUMN iban TEXT;
+    `,
+  },
+  {
+    nom: '0003_reinitialisation_mot_de_passe',
+    sql: `
+      CREATE TABLE reinitialisation (
+        jeton_hache TEXT PRIMARY KEY,
+        utilisateur_id TEXT NOT NULL REFERENCES utilisateur(id) ON DELETE CASCADE,
+        expire_le TEXT NOT NULL
+      ) STRICT;
+    `,
+  },
+  {
+    nom: '0004_seuil_de_vingt_salaries',
+    sql: `
+      ALTER TABLE structure ADD COLUMN moins_de_vingt_salaries INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

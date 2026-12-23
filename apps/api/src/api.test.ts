@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { creerApp } from './app';
 import { ouvrirBase } from './bd/base';
 import type { Paie, Salarie, Structure } from './contrats';
+import type { Courriel } from './messagerie';
 
 const STRUCTURE: Structure = {
   raisonSociale: 'Association Les Jardins Partagés',
@@ -16,8 +17,10 @@ const STRUCTURE: Structure = {
   effectif: 'moins_11',
   tauxAtmp: 1_200,
   assujettiTaxeApprentissage: true,
+  moinsDeVingtSalaries: false,
   tauxVersementMobilite: 0,
   complementaireSante: null,
+  iban: 'FR76 3000 6000 0112 3456 7890 189',
 };
 
 const SALARIE: Salarie = {
@@ -38,11 +41,14 @@ const SALARIE: Salarie = {
   salaireBase: 230_000,
   tauxImpot: 3_500,
   dispenseSante: false,
+  iban: 'FR14 2004 1010 0505 0001 3M02 606',
 };
 
 type Agent = ReturnType<typeof request.agent>;
 
 let app: ReturnType<typeof creerApp>;
+/** Courriels « envoyés » pendant le test. */
+let courriels: Courriel[];
 
 async function inscrire(email = 'tresoriere@exemple.org'): Promise<Agent> {
   const agent = request.agent(app);
@@ -62,7 +68,17 @@ async function preparer(): Promise<{ agent: Agent; salarieId: string }> {
 }
 
 beforeEach(() => {
-  app = creerApp({ bd: ouvrirBase(':memory:') });
+  courriels = [];
+  app = creerApp({
+    bd: ouvrirBase(':memory:'),
+    urlPublique: 'https://paie.exemple.org',
+    messagerie: {
+      envoyer(courriel) {
+        courriels.push(courriel);
+        return Promise.resolve();
+      },
+    },
+  });
 });
 
 describe('comptes et sessions', () => {
@@ -354,5 +370,283 @@ describe('bulletins PDF', () => {
     await autre.put('/api/structure').send(STRUCTURE).expect(200);
     await autre.get(`/api/bulletins/${paie.lignes[0]!.bulletinId}.pdf`).expect(404);
     await request(app).get(`/api/bulletins/${paie.lignes[0]!.bulletinId}.pdf`).expect(401);
+  });
+});
+
+describe('virements SEPA', () => {
+  const valider = (agent: Agent) =>
+    agent.post('/api/paies/2026-01/validation').send({ datePaiement: '2026-01-30' }).expect(201);
+
+  it('PAIE-VIR-001 : après validation, produit un ordre de virements SEPA du net à payer', async () => {
+    const { agent } = await preparer();
+    await agent.get('/api/paies/2026-01/virements.xml').expect(404);
+    const paie = (await valider(agent)).body as Paie;
+    const reponse = await agent.get('/api/paies/2026-01/virements.xml').expect(200);
+    expect(reponse.headers['content-type']).toMatch(/application\/xml/);
+    expect(reponse.headers['content-disposition']).toMatch(
+      /attachment; filename="virements-2026-01/,
+    );
+    const xml = reponse.text;
+    const net = paie.lignes[0]!.paie.netAPayer;
+    const decimal = `${Math.floor(net / 100)}.${String(net % 100).padStart(2, '0')}`;
+    expect(xml).toContain('urn:iso:std:iso:20022:tech:xsd:pain.001.001.03');
+    expect(xml).toContain('<NbOfTxs>1</NbOfTxs>');
+    expect(xml).toContain(`<CtrlSum>${decimal}</CtrlSum>`);
+    expect(xml).toContain(`<InstdAmt Ccy="EUR">${decimal}</InstdAmt>`);
+    expect(xml).toContain('<ReqdExctnDt>2026-01-30</ReqdExctnDt>');
+    expect(xml).toContain('<CtgyPurp><Cd>SALA</Cd></CtgyPurp>');
+    expect(xml).toContain('<IBAN>FR7630006000011234567890189</IBAN>');
+    expect(xml).toContain('<IBAN>FR1420041010050500013M02606</IBAN>');
+    // Jeu de caractères SEPA : pas d'accent dans les noms ni le motif.
+    expect(xml).toContain('<Nm>Association Les Jardins Partages</Nm>');
+    expect(xml).toContain('<Ustrd>Salaire janvier 2026</Ustrd>');
+    expect(xml.slice(xml.indexOf('<Document'))).toMatch(/^[\x20-\x7e\n]*$/);
+  });
+
+  it('PAIE-VIR-002 : refuse de préparer les virements tant qu’un IBAN manque, en nommant le salarié', async () => {
+    const agent = await inscrire();
+    await agent.put('/api/structure').send(STRUCTURE).expect(200);
+    const salarie = await agent
+      .post('/api/salaries')
+      .send({ ...SALARIE, iban: '' })
+      .expect(201);
+    expect(salarie.body.iban).toBeNull();
+    await valider(agent);
+    const refus = await agent.get('/api/paies/2026-01/virements.xml').expect(409);
+    expect(refus.body.erreur).toMatch(/IBAN manquant pour : Camille Martin/);
+
+    await agent.put(`/api/salaries/${salarie.body.id}`).send(SALARIE).expect(200);
+    await agent
+      .put('/api/structure')
+      .send({ ...STRUCTURE, iban: null })
+      .expect(200);
+    const sansCompte = await agent.get('/api/paies/2026-01/virements.xml').expect(409);
+    expect(sansCompte.body.erreur).toMatch(/IBAN de la structure/);
+  });
+
+  it('PAIE-VIR-003 : vérifie la clé de l’IBAN et cloisonne le fichier entre comptes', async () => {
+    const { agent } = await preparer();
+    const refus = await agent
+      .post('/api/salaries')
+      .send({ ...SALARIE, matricule: '0002', iban: 'FR76 3000 6000 0112 3456 7890 188' })
+      .expect(400);
+    expect(refus.body.champs.iban).toMatch(/IBAN/);
+    await valider(agent);
+    const autre = await inscrire('autre@exemple.org');
+    await autre.put('/api/structure').send(STRUCTURE).expect(200);
+    await autre.get('/api/paies/2026-01/virements.xml').expect(404);
+    await request(app).get('/api/paies/2026-01/virements.xml').expect(401);
+  });
+});
+
+describe('écritures comptables', () => {
+  it('PAIE-ECR-001 : exporte une écriture de paie équilibrée, aux colonnes du fichier des écritures comptables', async () => {
+    const agent = await inscrire();
+    await agent
+      .put('/api/structure')
+      .send({ ...STRUCTURE, complementaireSante: { partSalariale: 2_500, partPatronale: 2_500 } })
+      .expect(200);
+    const salarie = await agent.post('/api/salaries').send(SALARIE).expect(201);
+    await agent
+      .put(`/api/paies/2026-01/salaries/${salarie.body.id}`)
+      .send({
+        primes: [],
+        heuresAbsence: 0,
+        remboursements: [{ libelle: 'Transport', montant: 4_000 }],
+      })
+      .expect(200);
+    await agent.get('/api/paies/2026-01/ecritures.txt').expect(404);
+    const paie = (
+      await agent.post('/api/paies/2026-01/validation').send({ datePaiement: '2026-01-30' })
+    ).body as Paie;
+    const reponse = await agent.get('/api/paies/2026-01/ecritures.txt').expect(200);
+    expect(reponse.headers['content-disposition']).toMatch(/ecritures-paie-2026-01\.txt/);
+
+    const [entete, ...lignes] = reponse.text.replace(/\r\n$/, '').split('\r\n');
+    expect(entete!.split('\t')).toHaveLength(18);
+    expect(entete).toMatch(/^JournalCode\tJournalLib\tEcritureNum\tEcritureDate\tCompteNum/);
+    const centimes = (texte: string) => Math.round(Number(texte.replace(',', '.')) * 100);
+    const comptes = new Map<string, { debit: number; credit: number }>();
+    for (const ligne of lignes) {
+      const colonnes = ligne.split('\t');
+      expect(colonnes).toHaveLength(18);
+      expect(colonnes[3]).toBe('20260131');
+      comptes.set(colonnes[4]!, {
+        debit: centimes(colonnes[11]!),
+        credit: centimes(colonnes[12]!),
+      });
+    }
+    const total = (sens: 'debit' | 'credit') =>
+      [...comptes.values()].reduce((somme, compte) => somme + compte[sens], 0);
+    expect(total('debit')).toBe(total('credit'));
+
+    const resultat = paie.lignes[0]!.paie;
+    expect(comptes.get('641100')).toEqual({ debit: resultat.brut, credit: 0 });
+    expect(comptes.get('421000')).toEqual({ debit: 0, credit: resultat.netAPayer });
+    expect(comptes.get('442100')).toEqual({ debit: 0, credit: resultat.impot.montant });
+    expect(comptes.get('625100')).toEqual({ debit: 4_000, credit: 0 });
+    expect(comptes.get('437200')).toEqual({ debit: 0, credit: 5_000 });
+    // Le coût total de l'employeur se retrouve au débit.
+    expect(total('debit')).toBe(resultat.totalVerseEmployeur);
+  });
+
+  it('PAIE-ECR-002 : les écritures ne sont accessibles qu’au compte de la structure', async () => {
+    const { agent } = await preparer();
+    await agent.post('/api/paies/2026-01/validation').send({ datePaiement: '2026-01-30' });
+    const autre = await inscrire('autre@exemple.org');
+    await autre.put('/api/structure').send(STRUCTURE).expect(200);
+    await autre.get('/api/paies/2026-01/ecritures.txt').expect(404);
+    await request(app).get('/api/paies/2026-01/ecritures.txt').expect(401);
+  });
+});
+
+describe('courriels', () => {
+  const MOT_DE_PASSE = 'un-mot-de-passe-long';
+  const NOUVEAU = 'un-autre-mot-de-passe';
+  const jetonRecu = () => /jeton=([\w-]+)/.exec(courriels.at(-1)!.texte)![1]!;
+
+  it('CPT-004 : un lien à usage unique reçu par courriel permet de choisir un nouveau mot de passe', async () => {
+    const agent = await inscrire();
+    await request(app)
+      .post('/api/mot-de-passe/oubli')
+      .send({ email: 'Tresoriere@exemple.org' })
+      .expect(204);
+    expect(courriels).toHaveLength(1);
+    expect(courriels[0]!.a).toBe('tresoriere@exemple.org');
+    expect(courriels[0]!.texte).toContain('https://paie.exemple.org/reinitialisation?jeton=');
+    const jeton = jetonRecu();
+
+    await request(app)
+      .post('/api/mot-de-passe/reinitialisation')
+      .send({ jeton, motDePasse: 'court' })
+      .expect(400);
+    await request(app)
+      .post('/api/mot-de-passe/reinitialisation')
+      .send({ jeton, motDePasse: NOUVEAU })
+      .expect(204);
+    // Le lien ne sert qu'une fois, l'ancien mot de passe et les sessions ouvertes tombent.
+    await request(app)
+      .post('/api/mot-de-passe/reinitialisation')
+      .send({ jeton, motDePasse: 'encore-un-autre-secret' })
+      .expect(400);
+    await agent.get('/api/moi').expect(401);
+    const connexion = (motDePasse: string) =>
+      request(app).post('/api/connexion').send({ email: 'tresoriere@exemple.org', motDePasse });
+    await connexion(MOT_DE_PASSE).expect(401);
+    await connexion(NOUVEAU).expect(200);
+  });
+
+  it('CPT-005 : la demande répond de la même façon pour une adresse inconnue, et un lien refait annule le précédent', async () => {
+    await inscrire();
+    await request(app)
+      .post('/api/mot-de-passe/oubli')
+      .send({ email: 'inconnue@exemple.org' })
+      .expect(204);
+    expect(courriels).toHaveLength(0);
+
+    await request(app)
+      .post('/api/mot-de-passe/oubli')
+      .send({ email: 'tresoriere@exemple.org' })
+      .expect(204);
+    const premier = jetonRecu();
+    await request(app)
+      .post('/api/mot-de-passe/oubli')
+      .send({ email: 'tresoriere@exemple.org' })
+      .expect(204);
+    expect(jetonRecu()).not.toBe(premier);
+    const refus = await request(app)
+      .post('/api/mot-de-passe/reinitialisation')
+      .send({ jeton: premier, motDePasse: NOUVEAU })
+      .expect(400);
+    expect(refus.body.erreur).toMatch(/plus valable/);
+  });
+
+  it('PAIE-NOT-001 : la validation envoie au titulaire du compte un récapitulatif sans donnée nominative', async () => {
+    const { agent } = await preparer();
+    const paie = (
+      await agent.post('/api/paies/2026-01/validation').send({ datePaiement: '2026-01-30' })
+    ).body as Paie;
+    expect(courriels).toHaveLength(1);
+    const [courriel] = courriels;
+    expect(courriel!.a).toBe('tresoriere@exemple.org');
+    expect(courriel!.sujet).toBe('Paie de janvier 2026 validée');
+    expect(courriel!.texte).toContain('Bulletins édités : 1');
+    expect(courriel!.texte).toContain('30/01/2026');
+    const net = (paie.lignes[0]!.paie.netAPayer / 100).toFixed(2).replace('.', ',');
+    expect(courriel!.texte.replace(/\s/g, '')).toContain(net.replace(/\s/g, ''));
+    expect(courriel!.texte).not.toMatch(/Martin|Camille|285056912345688/);
+  });
+});
+
+describe('heures supplémentaires', () => {
+  it('PAIE-HSU-007 : les heures majorées du mois se saisissent, se calculent et figurent sur le bulletin', async () => {
+    const { agent, salarieId } = await preparer();
+    const reponse = await agent
+      .put(`/api/paies/2026-01/salaries/${salarieId}`)
+      .send({
+        primes: [],
+        heuresAbsence: 0,
+        remboursements: [],
+        heuresMajorees: [{ heures: 800, majoration: 25_000 }],
+      })
+      .expect(200);
+    // 2 300 € pour 151,67 h : 8 h à 25 % = 151,65 € ; structure de moins de 11 salariés.
+    expect(reponse.body.paie.remuneration[1]).toMatchObject({
+      libelle: 'Heures supplémentaires majorées à 25 %',
+      montant: 15_165,
+    });
+    expect(reponse.body.paie.heuresMajorees).toMatchObject({
+      reductionSalariale: 1_715,
+      deductionPatronale: 1_200,
+    });
+    // Un élément du mois enregistré sans ce champ reste lisible.
+    await agent
+      .put(`/api/paies/2026-01/salaries/${salarieId}`)
+      .send({ primes: [], heuresAbsence: 0, remboursements: [] })
+      .expect(200);
+    const refus = await agent
+      .put(`/api/paies/2026-01/salaries/${salarieId}`)
+      .send({
+        primes: [],
+        heuresAbsence: 0,
+        remboursements: [],
+        heuresMajorees: [{ heures: 800, majoration: 5_000 }],
+      })
+      .expect(400);
+    expect(refus.body.champs['heuresMajorees.0.majoration']).toMatch(/10 %/);
+  });
+
+  it('PAIE-BAR-005 : une paie de janvier 2027 se calcule sur le plafond 2027 et avertit du barème provisoire', async () => {
+    const { agent } = await preparer();
+    const paie = (await agent.get('/api/paies/2027-01').expect(200)).body as Paie;
+    expect(paie.lignes[0]!.paie.bareme).toBe('2027-01');
+    expect(paie.lignes[0]!.paie.plafond).toBe(407_500);
+    expect(paie.lignes[0]!.paie.avertissements.join(' ')).toMatch(/provisoire/);
+  });
+
+  it('STR-004 : entre 11 et 49 salariés, le seuil de 20 fixe la déduction sur les heures supplémentaires', async () => {
+    const { agent, salarieId } = await preparer();
+    const heures = {
+      primes: [],
+      heuresAbsence: 0,
+      remboursements: [],
+      heuresMajorees: [{ heures: 800, majoration: 25_000 }],
+    };
+    const deduction = async (structure: Partial<Structure>) => {
+      await agent
+        .put('/api/structure')
+        .send({ ...STRUCTURE, effectif: 'de_11_a_49', ...structure })
+        .expect(200);
+      const reponse = await agent.put(`/api/paies/2026-01/salaries/${salarieId}`).send(heures);
+      return reponse.body.paie.heuresMajorees.deductionPatronale as number;
+    };
+    expect(await deduction({ moinsDeVingtSalaries: true })).toBe(1_200);
+    expect(await deduction({ moinsDeVingtSalaries: false })).toBe(400);
+    // Sans réponse, le cas le moins favorable à l'employeur.
+    const sansReponse: Partial<Structure> = { ...STRUCTURE, effectif: 'de_11_a_49' };
+    delete sansReponse.moinsDeVingtSalaries;
+    await agent.put('/api/structure').send(sansReponse).expect(200);
+    const moi = await agent.get('/api/moi').expect(200);
+    expect(moi.body.structure.moinsDeVingtSalaries).toBe(false);
   });
 });
