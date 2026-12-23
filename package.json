@@ -1,0 +1,42 @@
+{
+  "name": "openpayfit",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Paie simple et souveraine pour les associations et les petites structures",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node outils/dev.mjs",
+    "build": "npm run build -w @openpayfit/web && npm run build -w @openpayfit/api",
+    "start": "npm run start -w @openpayfit/api",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "docs:check": "node outils/docs.mjs check",
+    "docs:index": "node outils/docs.mjs index",
+    "adr:new": "node outils/docs.mjs adr",
+    "spec:new": "node outils/docs.mjs spec",
+    "verif": "npm run lint && npm run format:check && npm run typecheck && npm run test && npm run docs:check"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^16.3.0",
+    "prettier": "^3.6.0",
+    "typescript": "~6.0.0",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

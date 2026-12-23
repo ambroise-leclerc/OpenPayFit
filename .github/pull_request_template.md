@@ -1,42 +1,20 @@
-## Description
+## Ce que change cette demande
 
-Brève description de ce que fait cette PR.
+<!-- En deux ou trois phrases, du point de vue de la personne qui utilise le logiciel. -->
 
-## Type de changement
+## Règles et décisions
 
-- [ ] Correction de bug (changement qui ne casse rien et corrige un problème)
-- [ ] Nouvelle fonctionnalité (changement qui ne casse rien et ajoute une fonctionnalité)
-- [ ] Changement cassant (correction ou fonctionnalité qui empêcherait le fonctionnement normal)
-- [ ] Mise à jour de documentation
-- [ ] Refactoring de code
-- [ ] Amélioration de performance
-- [ ] Amélioration des tests
+<!-- Identifiants des règles ajoutées ou modifiées (ex. PAIE-COT-007), ADR créé le cas échéant. -->
 
-## Tests
+-
 
-- [ ] Les tests passent en local
-- [ ] Tests backend ajoutés/mis à jour
-- [ ] Tests frontend ajoutés/mis à jour (si applicable)
-- [ ] Tests d'intégration ajoutés/mis à jour (si applicable)
+## Vérifications
 
-## Captures d'écran (si applicable)
+- [ ] `npm run verif` passe en local
+- [ ] Chaque règle touchée a un test qui cite son identifiant
+- [ ] Les règles de calcul citent leur source officielle
+- [ ] Changement de schéma : nouvelle migration, aucune migration publiée modifiée
+- [ ] Changement d'interface : vérifié au clavier et sur petit écran ; capture jointe
+- [ ] Aucune donnée personnelle réelle dans le code, les tests ou les captures
 
-Ajoutez des captures d'écran ou vidéos des changements.
-
-## Checklist
-
-- [ ] Mon code suit les guidelines de style de ce projet
-- [ ] J'ai effectué une auto-revue de mon code
-- [ ] J'ai commenté mon code, particulièrement les parties difficiles à comprendre
-- [ ] J'ai fait les changements correspondants dans la documentation
-- [ ] Mes changements ne génèrent pas de nouveaux warnings
-- [ ] J'ai ajouté des tests qui prouvent que ma correction est efficace ou que ma fonctionnalité marche
-- [ ] Les tests unitaires nouveaux et existants passent en local avec mes changements
-
-## Issues liées
-
-Ferme #(numéro_issue)
-
-## Notes supplémentaires
-
-Toute information ou contexte supplémentaire sur la PR.
+Ferme #

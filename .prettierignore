@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+donnees
+package-lock.json
+docs/adr/README.md
+docs/specs/README.md

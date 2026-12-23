@@ -1,0 +1,172 @@
+/**
+ * Contrat de l'API : schémas de validation des entrées et types des réponses.
+ * L'interface web importe ces types ; c'est la seule source de vérité (ADR-0005).
+ */
+import type { DocumentBulletin, ResultatPaie } from '@openpayfit/paie';
+import { z } from 'zod';
+
+const texte = (max = 120) => z.string().trim().min(1, 'Ce champ est requis.').max(max);
+const centimes = z.number().int().min(0).max(100_000_000);
+const taux = z.number().int().min(0).max(100_000);
+const date = z.iso.date('Date invalide.');
+export const periode = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Période invalide.');
+
+function luhnValide(chiffres: string): boolean {
+  let total = 0;
+  for (let i = 0; i < chiffres.length; i++) {
+    let chiffre = Number(chiffres[chiffres.length - 1 - i]);
+    if (i % 2 === 1) chiffre = chiffre * 2 > 9 ? chiffre * 2 - 9 : chiffre * 2;
+    total += chiffre;
+  }
+  return total % 10 === 0;
+}
+
+/** Numéro de sécurité sociale : 13 caractères + clé de contrôle (97 − n mod 97). */
+function nirValide(nir: string): boolean {
+  if (!/^[12]\d{4}(\d{2}|2A|2B)\d{8}$/.test(nir)) return false;
+  const numerique = nir.slice(0, 13).replace('2A', '19').replace('2B', '18');
+  return 97 - Number(BigInt(numerique) % 97n) === Number(nir.slice(13));
+}
+
+const sansEspaces = (valeur: unknown) =>
+  typeof valeur === 'string' ? valeur.replace(/\s/g, '').toUpperCase() : valeur;
+
+export const inscription = z.object({
+  nom: texte(),
+  email: z.email('Adresse e-mail invalide.').max(200),
+  motDePasse: z.string().min(10, 'Au moins 10 caractères.').max(200),
+});
+export type Inscription = z.infer<typeof inscription>;
+
+export const connexion = z.object({ email: z.string().max(200), motDePasse: z.string().max(200) });
+export type Connexion = z.infer<typeof connexion>;
+
+export const structure = z.object({
+  raisonSociale: texte(),
+  forme: z.enum(['association', 'entreprise']),
+  siret: z.preprocess(
+    sansEspaces,
+    z
+      .string()
+      .regex(/^\d{14}$/, 'Le SIRET comporte 14 chiffres.')
+      .refine(luhnValide, 'Ce SIRET n’est pas valide.'),
+  ),
+  codeNaf: z.preprocess(sansEspaces, z.string().regex(/^\d{4}[A-Z]$/, 'Format attendu : 9499Z.')),
+  adresse: texte(200),
+  codePostal: z.string().regex(/^\d{5}$/, 'Code postal à 5 chiffres.'),
+  ville: texte(),
+  conventionCollective: texte(200),
+  effectif: z.enum(['moins_11', 'de_11_a_49', '50_et_plus']),
+  tauxAtmp: taux,
+  assujettiTaxeApprentissage: z.boolean(),
+  tauxVersementMobilite: taux,
+  /** null : pas de complémentaire santé collective. */
+  complementaireSante: z.object({ partSalariale: centimes, partPatronale: centimes }).nullable(),
+});
+export type Structure = z.infer<typeof structure>;
+
+export const salarie = z
+  .object({
+    matricule: texte(20),
+    prenom: texte(),
+    nom: texte(),
+    numeroSecuriteSociale: z.preprocess(
+      sansEspaces,
+      z
+        .string()
+        .refine(nirValide, 'Numéro de sécurité sociale invalide (15 caractères, clé comprise).'),
+    ),
+    adresse: texte(200),
+    codePostal: z.string().regex(/^\d{5}$/, 'Code postal à 5 chiffres.'),
+    ville: texte(),
+    emploi: texte(),
+    classification: texte(),
+    statut: z.enum(['non_cadre', 'cadre']),
+    contrat: z.enum(['cdi', 'cdd']),
+    dateEntree: date,
+    dateSortie: date.nullable(),
+    heuresMensuelles: z
+      .number()
+      .int()
+      .min(100, 'Durée trop faible.')
+      .max(20_000, 'Durée trop élevée.'),
+    salaireBase: centimes,
+    tauxImpot: taux.nullable(),
+    dispenseSante: z.boolean(),
+  })
+  .refine((s) => s.dateSortie === null || s.dateSortie >= s.dateEntree, {
+    path: ['dateSortie'],
+    message: 'La sortie ne peut pas précéder l’entrée.',
+  });
+export type Salarie = z.infer<typeof salarie>;
+
+const ligneLibre = z.object({
+  libelle: texte(60),
+  montant: z.number().int().min(1).max(100_000_000),
+});
+
+/** Éléments variables d'un salarié pour un mois. */
+export const variables = z.object({
+  primes: z.array(ligneLibre).max(10),
+  heuresAbsence: z.number().int().min(0).max(20_000),
+  remboursements: z.array(ligneLibre).max(10),
+});
+export type Variables = z.infer<typeof variables>;
+
+export const validation = z.object({ datePaiement: date });
+export type Validation = z.infer<typeof validation>;
+
+// ——— Réponses ———
+
+export interface Utilisateur {
+  id: string;
+  nom: string;
+  email: string;
+}
+
+export interface Moi {
+  utilisateur: Utilisateur;
+  structure: (Structure & { id: string }) | null;
+}
+
+export type SalarieEnregistre = Salarie & { id: string };
+
+export interface LignePaie {
+  salarie: Pick<SalarieEnregistre, 'id' | 'prenom' | 'nom' | 'emploi'>;
+  /** Identifiant du bulletin archivé ; null tant que la paie n'est pas validée. */
+  bulletinId: string | null;
+  variables: Variables;
+  paie: ResultatPaie;
+}
+
+export interface Paie {
+  periode: string;
+  statut: 'brouillon' | 'validee';
+  datePaiement: string | null;
+  /** Vrai si c'est la dernière paie validée : elle seule peut être rouverte. */
+  rouvrable: boolean;
+  /** Raison pour laquelle la paie ne peut pas être validée, le cas échéant. */
+  blocage: string | null;
+  lignes: LignePaie[];
+}
+
+export interface ResumePaie {
+  periode: string;
+  statut: 'brouillon' | 'validee';
+  salaries: number;
+  netAPayer: number;
+  totalVerseEmployeur: number;
+}
+
+export interface TableauDeBord {
+  /** Mois à traiter : celui qui suit la dernière paie validée, ou le mois en cours. */
+  periodeCourante: string;
+  paies: ResumePaie[];
+}
+
+export interface ErreurApi {
+  erreur: string;
+  champs?: Record<string, string>;
+}
+
+export type { DocumentBulletin };

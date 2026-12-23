@@ -1,0 +1,13 @@
+{
+  "name": "@openpayfit/paie",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Moteur de paie pur et déterministe : barèmes datés, calcul, modèle de bulletin",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  }
+}
