@@ -1,70 +1,66 @@
-# Guide de Contribution pour OpenPayFit
+# Contribuer à OpenPayFit
 
-Nous vous remercions de l'intérêt que vous portez à OpenPayFit ! Ce document a pour but de définir les règles et les bonnes pratiques à suivre pour contribuer au projet, afin de garantir une qualité, une cohérence et une lisibilité maximales du code.
+Merci de votre intérêt. OpenPayFit édite des bulletins de paie : une erreur a des conséquences
+pour de vraies personnes. Le projet préfère donc peu de fonctionnalités, exactes et vérifiées.
 
-## Philosophie
+## En pratique
 
-*   **Qualité avant tout :** Nous visons un code propre, lisible, maintenable et bien testé.
-*   **Simplicité :** Préférez toujours une solution simple et explicite à une solution complexe et implicite.
-*   **Cohérence :** Le code doit donner l'impression d'avoir été écrit par une seule personne. Suivez les conventions établies dans ce guide et dans le code existant.
+```bash
+npm install
+npm run dev        # développer
+npm run verif      # avant de pousser : lint, format, types, tests, documentation
+```
 
-## Langue
+1. Partez de `develop`, sur une branche nommée en anglais : `feature/…`, `fix/…`, `docs/…`.
+2. Ouvrez la demande de fusion vers `develop`. La CI exécute `npm run verif` et la compilation.
+3. Messages de commit en français, au format Conventional Commits :
+   `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`.
+   Exemple : `feat: calcule l'indemnité de congés payés`.
 
-Pour assurer l'accessibilité et la cohérence du projet pour une communauté francophone, **toutes les contributions doivent être rédigées en français**.
+## Une règle, un identifiant, un test
 
-Cela inclut :
-*   Les commentaires dans le code.
-*   La documentation (JSDoc, Markdown, etc.).
-*   Les messages de commit.
-*   Les descriptions des Pull Requests et les discussions associées.
+Tout comportement observable et tout calcul est décrit par une **règle** dans une spécification
+de `docs/specs/`, avec un identifiant stable (`PAIE-RGD-001`) et un état.
 
-## Conventions de Codage
+- Vous ajoutez un comportement : ajoutez la règle (état `prévue`), écrivez un test dont
+  l'intitulé commence par l'identifiant, implémentez, passez la règle à `implémentée`.
+- Vous modifiez un comportement : modifiez la règle et son test dans le même commit.
+- Une règle de calcul cite sa **source officielle** (Urssaf, BOSS, Légifrance, BOFiP) et, quand
+  il en existe, reproduit un exemple chiffré publié.
 
-### Workflow Git
+`npm run docs:check` refuse une règle implémentée sans test, un test qui cite une règle
+inconnue, et une règle encore « prévue » alors qu'elle est testée.
 
-1.  **Branches :** Le travail doit être effectué dans des branches dédiées, créées à partir de `develop`.
-    *   Nommez vos branches de manière explicite en anglais (par convention pour les outils Git) : `feature/nom-de-la-feature`, `fix/description-du-bug`, etc.
-2.  **Messages de Commit :** Nous suivons la spécification **Conventional Commits**. Chaque message de commit doit être préfixé par un type et rédigé en français.
-    *   **`feat:`** (nouvelle fonctionnalité)
-    *   **`fix:`** (correction de bug)
-    *   **`docs:`** (changement dans la documentation)
-    *   **`style:`** (formatage du code, point-virgule, etc.)
-    *   **`refactor:`** (modification du code qui ne corrige ni bug ni n'ajoute de fonctionnalité)
-    *   **`test:`** (ajout ou modification de tests)
-    *   **`chore:`** (mise à jour de dépendances, tâches de build, etc.)
+## Une décision d'architecture, un ADR
 
-    *Exemple :* `feat: ajoute la connexion via email et mot de passe`
+Changer une dépendance structurante, le modèle de données, une frontière entre paquets ou le
+périmètre demande une décision écrite : `npm run adr:new -- "Titre"`, puis remplissez Contexte,
+Décision, Conséquences et Options écartées. Une décision acceptée ne se réécrit pas : une
+nouvelle la remplace. Le fonctionnement complet est décrit dans
+[ADR-0001](docs/adr/0001-registre-de-decisions-et-specifications.md).
 
-### Style de Code (TypeScript / React)
+## Conventions de code
 
-Le projet est configuré avec **ESLint** pour l'analyse statique et **Prettier** pour le formatage automatique du code. Ces outils sont les standards de l'écosystème TypeScript.
+- **Langue** : tout est en français — identifiants métier sans accents, commentaires et
+  messages avec ([ADR-0009](docs/adr/0009-vocabulaire-metier-en-francais.md)).
+- **Argent** : jamais de flottant ; centimes entiers
+  ([ADR-0004](docs/adr/0004-montants-en-centimes-entiers.md)).
+- **Moteur de paie** : fonctions pures, sans entrée-sortie ni horloge ; un paramètre légal vit
+  dans un barème daté ([ADR-0003](docs/adr/0003-moteur-de-paie-pur-et-baremes-dates.md)).
+- **Base de données** : une modification de schéma est une nouvelle migration ; on ne modifie
+  jamais une migration publiée ([ADR-0002](docs/adr/0002-sqlite-et-kysely.md)).
+- **API** : entrées validées par un schéma de `contrats.ts` ; chaque requête filtrée par la
+  structure du compte ; messages d'erreur lisibles par un non-spécialiste.
+- **Interface** : composants fonctionnels, CSS Modules, jetons de `base.css` ; respect des
+  principes de [SPEC-0005](docs/specs/0005-interface.md), accessibilité comprise.
+- **Style** : ESLint sans avertissement, Prettier ; nommage `camelCase`, `PascalCase` pour les
+  types et composants, `MAJUSCULES` pour les constantes.
+- **Sécurité** : aucun secret dans le dépôt ; aucune donnée personnelle réelle dans les tests,
+  les captures ou les tickets.
 
-1.  **Formatage :** Avant de soumettre votre code, assurez-vous de le formater. La configuration de Prettier est intégrée au projet.
-2.  **Linting :** Votre code ne doit générer aucune erreur ou avertissement ESLint. Lancez `npm run lint` dans le dossier concerné (`frontend` ou `backend`) pour vérifier.
-3.  **Nomenclature :**
-    *   Variables et fonctions : `camelCase`
-    *   Classes, Interfaces, Types et Composants React : `PascalCase`
-    *   Constantes : `UPPER_CASE`
-4.  **Composants React :**
-    *   Utilisez exclusivement des **composants fonctionnels** avec des **Hooks**.
-    *   Définissez les `props` de vos composants avec des interfaces ou des types TypeScript.
+## Signaler un problème
 
-### Tests
-
-Toute nouvelle fonctionnalité ou correction de bug doit être accompagnée de tests unitaires ou d'intégration pertinents.
-
-*   **Objectif :** Assurer la non-régression et valider le comportement du code.
-*   **Framework :** Nous utiliserons **Vitest** avec **React Testing Library** pour le frontend, et une configuration similaire pour le backend.
-*   Les tests doivent couvrir le cas nominal ("happy path") ainsi que les cas d'erreur et les cas limites.
-
-## Processus de Pull Request (PR)
-
-1.  **Forkez** le dépôt et créez une branche pour vos modifications.
-2.  Effectuez vos modifications en respectant les conventions de ce guide.
-3.  Assurez-vous que votre code est correctement formaté et ne présente aucune erreur de linting.
-4.  Ajoutez les tests nécessaires pour valider vos changements.
-5.  Assurez-vous que l'ensemble des tests passe avec succès.
-6.  Soumettez une **Pull Request** sur la branche `develop`.
-7.  Rédigez une description claire et concise (en français) de votre PR, expliquant le **quoi** et le **pourquoi** de vos changements.
-
-Merci de votre contribution à rendre OpenPayFit meilleur !
+Ouvrez un ticket avec le gabarit adapté. Pour un écart de calcul, indiquez la période, les
+éléments saisis, le montant obtenu, le montant attendu et la source qui le justifie — sans
+donnée nominative. Pour une faille de sécurité, écrivez au mainteneur plutôt que d'ouvrir un
+ticket public.
