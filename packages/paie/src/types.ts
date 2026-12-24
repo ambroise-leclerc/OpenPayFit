@@ -1,4 +1,5 @@
 import type { Centimes, CentiHeures, Taux } from './montants';
+import type { Conges, IndemniteConges, PriseConges } from './conges';
 import type { Periode } from './periode';
 
 export type TrancheEffectif = 'moins_11' | 'de_11_a_49' | '50_et_plus';
@@ -80,6 +81,10 @@ export interface EntreePaie {
   heuresAbsence: CentiHeures;
   /** Heures supplémentaires ou complémentaires du mois, par taux de majoration. */
   heuresMajorees?: HeuresMajorees[];
+  /** Congés payés pris sur le mois. */
+  conges?: PriseConges[];
+  /** Compteurs de congés à la fin du mois précédent ; absents pour un premier bulletin. */
+  congesAnterieurs?: Conges;
   /** Sommes non soumises ajoutées au net (remboursement de frais, de transport…). */
   remboursements: LigneLibre[];
   complementaireSante: ComplementaireSante | null;
@@ -177,5 +182,7 @@ export interface ResultatPaie {
   };
   totalVerseEmployeur: Centimes;
   cumuls: Cumuls;
+  /** Compteurs de congés en fin de mois et indemnités du mois ; absent des bulletins plus anciens. */
+  conges?: { compteurs: Conges; indemnites: IndemniteConges[] };
   avertissements: string[];
 }

@@ -62,6 +62,8 @@ export interface TableSalarie {
   tauxImpot: number | null;
   dispenseSante: Generated<number>;
   iban: string | null;
+  /** JSON de `Salarie['congesInitiaux']`. */
+  congesInitiaux: string | null;
   creeLe: string;
 }
 

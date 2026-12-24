@@ -42,6 +42,7 @@ const SALARIE: Salarie = {
   tauxImpot: 3_500,
   dispenseSante: false,
   iban: 'FR14 2004 1010 0505 0001 3M02 606',
+  congesInitiaux: null,
 };
 
 type Agent = ReturnType<typeof request.agent>;
@@ -648,5 +649,68 @@ describe('heures supplémentaires', () => {
     await agent.put('/api/structure').send(sansReponse).expect(200);
     const moi = await agent.get('/api/moi').expect(200);
     expect(moi.body.structure.moinsDeVingtSalaries).toBe(false);
+  });
+});
+
+describe('congés payés', () => {
+  const conge = {
+    primes: [],
+    heuresAbsence: 0,
+    remboursements: [],
+    conges: [{ debut: '2026-01-05', fin: '2026-01-10', jours: 600 }],
+  };
+
+  it('PAIE-CPA-005 : les compteurs partent de la fiche, puis se suivent de bulletin en bulletin, d’une année sur l’autre', async () => {
+    const agent = await inscrire();
+    await agent.put('/api/structure').send(STRUCTURE).expect(200);
+    const salarie = await agent
+      .post('/api/salaries')
+      .send({
+        ...SALARIE,
+        congesInitiaux: {
+          acquis: 3_000,
+          pris: 1_800,
+          brut: 2_760_000,
+          enCours: 1_750,
+          brutEnCours: 0,
+        },
+      })
+      .expect(201);
+    expect(salarie.body.congesInitiaux.acquis).toBe(3_000);
+    const url = `/api/paies/2026-12/salaries/${salarie.body.id}`;
+    const decembre = await agent
+      .put(url)
+      .send({ ...conge, conges: [{ debut: '2026-12-21', fin: '2026-12-26', jours: 500 }] })
+      .expect(200);
+    // 2 300 € × 5 / 26 = 442,31 € au maintien ; dixième : 2 760 € × 5 / 30 = 460 €.
+    expect(decembre.body.paie.conges.indemnites[0]).toMatchObject({
+      maintien: 44_231,
+      dixieme: 46_000,
+      montant: 46_000,
+    });
+    expect(decembre.body.paie.conges.compteurs.precedente.pris).toBe(2_300);
+    expect(decembre.body.paie.conges.compteurs.enCours.acquis).toBe(2_000);
+
+    await agent.post('/api/paies/2026-12/validation').send({ datePaiement: '2026-12-31' });
+    const janvier = (await agent.get('/api/paies/2027-01').expect(200)).body as Paie;
+    // Les cumuls de paie repartent de zéro en janvier, pas les congés.
+    expect(janvier.lignes[0]!.paie.conges!.compteurs.precedente.pris).toBe(2_300);
+    expect(janvier.lignes[0]!.paie.conges!.compteurs.enCours.acquis).toBe(2_250);
+  });
+
+  it('PAIE-CPA-006 : un congé se saisit avec ses dates, qui figurent sur le bulletin', async () => {
+    const { agent, salarieId } = await preparer();
+    const reponse = await agent
+      .put(`/api/paies/2026-01/salaries/${salarieId}`)
+      .send(conge)
+      .expect(200);
+    expect(reponse.body.paie.remuneration[1].libelle).toBe(
+      'Absence pour congés payés du 05/01 au 10/01 (6 j)',
+    );
+    const refus = await agent
+      .put(`/api/paies/2026-01/salaries/${salarieId}`)
+      .send({ ...conge, conges: [{ debut: '2026-01-10', fin: '2026-01-05', jours: 600 }] })
+      .expect(400);
+    expect(refus.body.champs['conges.0.fin']).toMatch(/précéder/);
   });
 });

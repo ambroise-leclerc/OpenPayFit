@@ -21,7 +21,8 @@ Version 0.2 : refonte complète, recentrée sur la paie mensuelle
 | Calcul de la paie du régime général, barème 2026                    | Barème 2027 définitif (taux Urssaf, réduction générale) |
 | Barème 2027 provisoire : plafond, net social nouvelle définition    | Nouvelle grille du taux neutre 2027                     |
 | Régularisation progressive des plafonds et de la réduction générale | Réduction générale sur le minimum de branche            |
-| Heures supplémentaires et complémentaires, avec leurs exonérations  | Congés payés, maladie                                   |
+| Heures supplémentaires et complémentaires, avec leurs exonérations  | Maladie, indemnité de fin de contrat                    |
+| Congés payés : compteurs, indemnité au maintien ou au dixième       | Jours de fractionnement, congés en jours ouvrés         |
 | Prélèvement à la source (taux transmis ou taux neutre)              | Taxe sur les salaires                                   |
 | Bulletin PDF au modèle réglementaire, figé à la validation          | Remise électronique des bulletins aux salariés          |
 | Virements SEPA, écritures comptables, récapitulatif par courriel    | Plan de comptes paramétrable                            |

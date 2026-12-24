@@ -115,4 +115,10 @@ export const MIGRATIONS: ReadonlyArray<{ nom: string; sql: string }> = [
       ALTER TABLE structure ADD COLUMN moins_de_vingt_salaries INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    nom: '0005_conges_initiaux',
+    sql: `
+      ALTER TABLE salarie ADD COLUMN conges_initiaux TEXT;
+    `,
+  },
 ];

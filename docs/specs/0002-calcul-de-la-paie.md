@@ -28,7 +28,8 @@ les traite pas :
 - heures supplémentaires : décompte hebdomadaire, contingent, repos compensateur, forfait en
   jours, rachat de jours de repos, report de la réduction salariale non imputée, maintien de la
   déduction de 1,50 € après franchissement du seuil de 20 salariés ;
-- congés payés (acquisition, prise, indemnité), maladie, maternité, indemnités journalières ;
+- maladie, maternité, indemnités journalières ; pour les congés payés, voir SPEC-0006 et ses
+  propres exclusions ;
 - entrée ou sortie en cours de mois autrement que par la saisie des heures d'absence ; solde de
   tout compte, indemnités de rupture, prime de précarité ;
 - apprentis, contrats aidés, stagiaires, mandataires ; contrat d'engagement éducatif et bases

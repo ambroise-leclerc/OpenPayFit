@@ -9,6 +9,8 @@ const texte = (max = 120) => z.string().trim().min(1, 'Ce champ est requis.').ma
 const centimes = z.number().int().min(0).max(100_000_000);
 const taux = z.number().int().min(0).max(100_000);
 const date = z.iso.date('Date invalide.');
+/** Jours ouvrables de congés, en centièmes de jour. */
+const centiJours = z.number().int().min(0).max(6_000);
 export const periode = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Période invalide.');
 
 function luhnValide(chiffres: string): boolean {
@@ -119,6 +121,25 @@ export const salarie = z
     salaireBase: centimes,
     tauxImpot: taux.nullable(),
     dispenseSante: z.boolean(),
+    /**
+     * Congés payés à la première paie faite dans OpenPayFit, pour un salarié déjà en poste :
+     * jours ouvrables en centièmes. null : le salarié part de zéro.
+     */
+    congesInitiaux: z
+      .object({
+        acquis: centiJours,
+        pris: centiJours,
+        /** Rémunération brute de la période close ; 0 si inconnue (pas de comparaison au dixième). */
+        brut: centimes,
+        enCours: centiJours,
+        brutEnCours: centimes,
+      })
+      .refine((c) => c.pris <= c.acquis, {
+        path: ['pris'],
+        message: 'Plus de jours pris que de jours acquis.',
+      })
+      .nullable()
+      .default(null),
     /** Compte sur lequel le salaire est viré ; null si le salarié est payé autrement. */
     iban,
   })
@@ -147,6 +168,22 @@ export const variables = z.object({
       }),
     )
     .max(4)
+    .default([]),
+  /** Congés payés pris sur le mois : dates et jours ouvrables décomptés (centièmes). */
+  conges: z
+    .array(
+      z
+        .object({
+          debut: date,
+          fin: date,
+          jours: z.number().int().min(50, 'Au moins une demi-journée.').max(3_100),
+        })
+        .refine((c) => c.fin >= c.debut, {
+          path: ['fin'],
+          message: 'La fin du congé ne peut pas précéder son début.',
+        }),
+    )
+    .max(5)
     .default([]),
 });
 export type Variables = z.infer<typeof variables>;

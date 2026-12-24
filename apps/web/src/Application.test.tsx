@@ -44,7 +44,7 @@ function ligne(prime = 0, bulletinId: string | null = null): LignePaie {
   return {
     salarie: { id: 'e1', prenom: 'Camille', nom: 'Martin', emploi: 'Animatrice' },
     bulletinId,
-    variables: { primes, heuresAbsence: 0, remboursements: [], heuresMajorees: [] },
+    variables: { primes, heuresAbsence: 0, remboursements: [], heuresMajorees: [], conges: [] },
     paie: calculerPaie({
       periode: '2026-01',
       employeur: {
@@ -173,6 +173,7 @@ describe('paie du mois', () => {
       heuresAbsence: 0,
       remboursements: [],
       heuresMajorees: [],
+      conges: [],
     });
     expect(faux.paie).toHaveBeenCalledTimes(1);
     expect(screen.queryByLabelText('Montant de la prime')).not.toBeInTheDocument();
@@ -264,6 +265,21 @@ describe('paie du mois', () => {
           { heures: 150, majoration: 50_000 },
         ],
       }),
+    );
+  });
+
+  it('IHM-PAI-006 : « Ajuster » permet de poser un congé, dont les jours ouvrables sont proposés', async () => {
+    faux.enregistrerVariables.mockResolvedValue(ligne());
+    afficher('/paies/2026-01');
+    await userEvent.click(await screen.findByRole('button', { name: /Ajuster/ }));
+    await userEvent.type(screen.getByLabelText('Congés payés du'), '2026-01-05');
+    await userEvent.type(screen.getByLabelText('au (dernier jour d’absence)'), '2026-01-10');
+    expect(screen.getByLabelText('Jours ouvrables décomptés')).toHaveValue('6');
+    await userEvent.click(screen.getByRole('button', { name: 'Recalculer' }));
+    expect(faux.enregistrerVariables).toHaveBeenCalledWith(
+      '2026-01',
+      'e1',
+      expect.objectContaining({ conges: [{ debut: '2026-01-05', fin: '2026-01-10', jours: 600 }] }),
     );
   });
 });
