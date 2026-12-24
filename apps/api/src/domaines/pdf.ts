@@ -326,7 +326,7 @@ function nets(page: Page, bulletin: DocumentBulletin) {
     page.y += 6;
     page.police(false, 7.5, DISCRET);
     page.doc.text(
-      `Congés payés, en jours ouvrables — acquis à prendre : ${jours(aPrendre)} · ` +
+      `Congés payés, en jours ${paie.conges.unite === 'ouvres' ? 'ouvrés' : 'ouvrables'} — acquis à prendre : ${jours(aPrendre)} · ` +
         `en cours d’acquisition : ${jours(enCours.acquis)} · ` +
         `pris par anticipation : ${jours(enCours.pris)}`,
       MARGE + 4,

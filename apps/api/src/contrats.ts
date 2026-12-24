@@ -85,6 +85,12 @@ export const structure = z.object({
   assujettiTaxeApprentissage: z.boolean(),
   /** Utile entre 11 et 49 salariés : seuil de la déduction sur les heures supplémentaires. */
   moinsDeVingtSalaries: z.boolean().default(false),
+  /** Décompte des congés : jours ouvrables (cas légal) ou jours ouvrés. */
+  congesUnite: z.enum(['ouvrables', 'ouvres']).default('ouvrables'),
+  /** Mois d'ouverture de la période de référence des congés ; juin à défaut d'accord. */
+  congesMoisReference: z.number().int().min(1).max(12).default(6),
+  /** Faux si un accord ou les salariés écartent les jours de fractionnement. */
+  congesFractionnement: z.boolean().default(true),
   tauxVersementMobilite: taux,
   /** null : pas de complémentaire santé collective. */
   complementaireSante: z.object({ partSalariale: centimes, partPatronale: centimes }).nullable(),
@@ -121,6 +127,8 @@ export const salarie = z
     salaireBase: centimes,
     tauxImpot: taux.nullable(),
     dispenseSante: z.boolean(),
+    /** Contrat à durée déterminée : faux si l'indemnité de fin de contrat n'est pas due. */
+    indemniteFinContrat: z.boolean().default(true),
     /**
      * Congés payés à la première paie faite dans OpenPayFit, pour un salarié déjà en poste :
      * jours ouvrables en centièmes. null : le salarié part de zéro.
@@ -133,6 +141,8 @@ export const salarie = z
         brut: centimes,
         enCours: centiJours,
         brutEnCours: centimes,
+        /** Brut versé depuis l'embauche, pour les indemnités de fin de contrat à durée déterminée. */
+        brutContrat: centimes.default(0),
       })
       .refine((c) => c.pris <= c.acquis, {
         path: ['pris'],
@@ -152,12 +162,18 @@ export type Salarie = z.infer<typeof salarie>;
 const ligneLibre = z.object({
   libelle: texte(60),
   montant: z.number().int().min(1).max(100_000_000),
+  /** Prime annuelle couvrant aussi les congés : hors assiette de l'indemnité de congés. */
+  horsConges: z.boolean().optional(),
 });
 
 /** Éléments variables d'un salarié pour un mois. */
 export const variables = z.object({
   primes: z.array(ligneLibre).max(10),
   heuresAbsence: z.number().int().min(0).max(20_000),
+  /** Arrêt pour maladie ou accident non professionnels. */
+  heuresMaladie: z.number().int().min(0).max(20_000).default(0),
+  /** Accident du travail, maternité et autres absences assimilées à du travail pour les congés. */
+  heuresAssimilees: z.number().int().min(0).max(20_000).default(0),
   remboursements: z.array(ligneLibre).max(10),
   /** Heures supplémentaires (temps plein) ou complémentaires (temps partiel), par majoration. */
   heuresMajorees: z

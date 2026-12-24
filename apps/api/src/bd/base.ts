@@ -34,6 +34,9 @@ export interface TableStructure {
   tauxAtmp: number;
   assujettiTaxeApprentissage: number;
   moinsDeVingtSalaries: number;
+  congesUnite: 'ouvrables' | 'ouvres';
+  congesMoisReference: number;
+  congesFractionnement: number;
   tauxVersementMobilite: number;
   santePartSalariale: number | null;
   santePartPatronale: number | null;
@@ -61,6 +64,7 @@ export interface TableSalarie {
   salaireBase: number;
   tauxImpot: number | null;
   dispenseSante: Generated<number>;
+  indemniteFinContrat: Generated<number>;
   iban: string | null;
   /** JSON de `Salarie['congesInitiaux']`. */
   congesInitiaux: string | null;
