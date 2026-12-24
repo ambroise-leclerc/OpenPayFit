@@ -19,6 +19,9 @@ interface Saisie {
   tauxAtmp: string;
   assujettiTaxeApprentissage: boolean;
   moinsDeVingtSalaries: boolean;
+  congesUnite: Structure['congesUnite'];
+  congesAnneeCivile: boolean;
+  congesFractionnement: boolean;
   tauxVersementMobilite: string;
   mutuelle: boolean;
   partSalariale: string;
@@ -40,6 +43,9 @@ function saisieInitiale(structure: Structure | null): Saisie {
     tauxAtmp: structure ? ecrireTaux(structure.tauxAtmp) : '',
     assujettiTaxeApprentissage: structure?.assujettiTaxeApprentissage ?? true,
     moinsDeVingtSalaries: structure?.moinsDeVingtSalaries ?? false,
+    congesUnite: structure?.congesUnite ?? 'ouvrables',
+    congesAnneeCivile: structure?.congesMoisReference === 1,
+    congesFractionnement: structure?.congesFractionnement ?? true,
     tauxVersementMobilite: ecrireTaux(structure?.tauxVersementMobilite ?? 0),
     mutuelle: structure ? structure.complementaireSante !== null : false,
     partSalariale: ecrireMontant(structure?.complementaireSante?.partSalariale ?? 0),
@@ -100,6 +106,14 @@ export function FormulaireStructure({ libelleAction, onEnregistre }: Props) {
           tauxAtmp: tauxAtmp!,
           assujettiTaxeApprentissage: saisie.assujettiTaxeApprentissage,
           moinsDeVingtSalaries: saisie.effectif === 'de_11_a_49' && saisie.moinsDeVingtSalaries,
+          congesUnite: saisie.congesUnite,
+          // Un autre mois, fixé par accord, se conserve tel qu'il est enregistré.
+          congesMoisReference: saisie.congesAnneeCivile
+            ? 1
+            : moi?.structure && moi.structure.congesMoisReference !== 1
+              ? moi.structure.congesMoisReference
+              : 6,
+          congesFractionnement: saisie.congesFractionnement,
           tauxVersementMobilite: tauxVersementMobilite!,
           complementaireSante: saisie.mutuelle
             ? { partSalariale: partSalariale!, partPatronale: partPatronale! }
@@ -274,6 +288,39 @@ export function FormulaireStructure({ libelleAction, onEnregistre }: Props) {
             />
           </>
         )}
+      </Section>
+
+      <Section
+        titre="Congés payés"
+        intro="Les règles du code du travail conviennent à défaut d’accord ; ne changez que ce que votre convention prévoit."
+      >
+        <div className={ui.large}>
+          <Segments
+            libelle="Décompte des congés"
+            valeur={saisie.congesUnite}
+            onChange={modifier('congesUnite')}
+            options={[
+              { valeur: 'ouvrables', libelle: 'Jours ouvrables (30 par an)' },
+              { valeur: 'ouvres', libelle: 'Jours ouvrés (25 par an)' },
+            ]}
+          />
+        </div>
+        <div className={ui.large}>
+          <Case
+            libelle="Les congés s’acquièrent sur l’année civile"
+            aide="Sinon du 1er juin au 31 mai, comme le prévoit la loi à défaut d’accord."
+            cochee={saisie.congesAnneeCivile}
+            onChange={modifier('congesAnneeCivile')}
+          />
+        </div>
+        <div className={ui.large}>
+          <Case
+            libelle="Attribuer les jours de fractionnement"
+            aide="Un ou deux jours de plus quand une partie du congé principal est prise après le 31 octobre. Décochez si un accord ou les salariés y ont renoncé."
+            cochee={saisie.congesFractionnement}
+            onChange={modifier('congesFractionnement')}
+          />
+        </div>
       </Section>
 
       <Section

@@ -41,5 +41,7 @@ describe('saisie des nombres', () => {
     expect(joursOuvrables('2026-08-03', '2026-08-15')).toBe(12);
     expect(joursOuvrables('2026-08-08', '2026-08-10')).toBe(2);
     expect(joursOuvrables('2026-08-09', '2026-08-09')).toBe(0);
+    // En jours ouvrés, les samedis ne comptent pas non plus.
+    expect(joursOuvrables('2026-08-03', '2026-08-15', true)).toBe(10);
   });
 });

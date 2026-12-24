@@ -39,11 +39,13 @@ export const ecrireIban = (iban: string | null) => (iban ?? '').replace(/(.{4})(
  * Jours ouvrables entre deux dates incluses : tous les jours sauf les dimanches.
  * Les jours fériés chômés ne sont pas connus ici ; l'utilisateur corrige le nombre proposé.
  */
-export function joursOuvrables(debut: string, fin: string): number {
+export function joursOuvrables(debut: string, fin: string, ouvres = false): number {
   const dernier = Date.parse(`${fin}T00:00:00Z`);
   let jours = 0;
   for (let jour = Date.parse(`${debut}T00:00:00Z`); jour <= dernier; jour += 86_400_000) {
-    if (new Date(jour).getUTCDay() !== 0) jours += 1;
+    const semaine = new Date(jour).getUTCDay();
+    // En jours ouvrés, le samedi n'est pas décompté non plus.
+    if (semaine !== 0 && !(ouvres && semaine === 6)) jours += 1;
   }
   return jours;
 }

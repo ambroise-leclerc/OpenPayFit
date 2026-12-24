@@ -33,6 +33,9 @@ const MOI: Moi = {
     tauxAtmp: 1_200,
     assujettiTaxeApprentissage: true,
     moinsDeVingtSalaries: false,
+    congesUnite: 'ouvrables',
+    congesMoisReference: 6,
+    congesFractionnement: true,
     tauxVersementMobilite: 0,
     complementaireSante: null,
     iban: null,
@@ -44,7 +47,15 @@ function ligne(prime = 0, bulletinId: string | null = null): LignePaie {
   return {
     salarie: { id: 'e1', prenom: 'Camille', nom: 'Martin', emploi: 'Animatrice' },
     bulletinId,
-    variables: { primes, heuresAbsence: 0, remboursements: [], heuresMajorees: [], conges: [] },
+    variables: {
+      primes,
+      heuresAbsence: 0,
+      heuresMaladie: 0,
+      heuresAssimilees: 0,
+      remboursements: [],
+      heuresMajorees: [],
+      conges: [],
+    },
     paie: calculerPaie({
       periode: '2026-01',
       employeur: {
@@ -171,6 +182,8 @@ describe('paie du mois', () => {
     expect(faux.enregistrerVariables).toHaveBeenCalledWith('2026-01', 'e1', {
       primes: [{ libelle: 'Prime exceptionnelle', montant: 15_000 }],
       heuresAbsence: 0,
+      heuresMaladie: 0,
+      heuresAssimilees: 0,
       remboursements: [],
       heuresMajorees: [],
       conges: [],
@@ -280,6 +293,27 @@ describe('paie du mois', () => {
       '2026-01',
       'e1',
       expect.objectContaining({ conges: [{ debut: '2026-01-05', fin: '2026-01-10', jours: 600 }] }),
+    );
+  });
+
+  it('IHM-PAI-007 : « Ajuster » distingue l’arrêt maladie des autres absences et repère une prime annuelle', async () => {
+    faux.enregistrerVariables.mockResolvedValue(ligne());
+    afficher('/paies/2026-01');
+    await userEvent.click(await screen.findByRole('button', { name: /Ajuster/ }));
+    await userEvent.clear(screen.getByLabelText('Arrêt maladie'));
+    await userEvent.type(screen.getByLabelText('Arrêt maladie'), '35');
+    await userEvent.clear(screen.getByLabelText('Montant de la prime'));
+    await userEvent.type(screen.getByLabelText('Montant de la prime'), '2300');
+    await userEvent.click(screen.getByLabelText(/Prime annuelle qui couvre aussi les congés/));
+    await userEvent.click(screen.getByRole('button', { name: 'Recalculer' }));
+    expect(faux.enregistrerVariables).toHaveBeenCalledWith(
+      '2026-01',
+      'e1',
+      expect.objectContaining({
+        heuresMaladie: 3_500,
+        heuresAssimilees: 0,
+        primes: [{ libelle: 'Prime exceptionnelle', montant: 230_000, horsConges: true }],
+      }),
     );
   });
 });

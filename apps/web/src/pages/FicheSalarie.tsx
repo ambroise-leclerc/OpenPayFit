@@ -37,6 +37,8 @@ interface Saisie {
   salaireBase: string;
   tauxImpot: string;
   dispenseSante: boolean;
+  indemniteFinContrat: boolean;
+  congesBrutContrat: string;
   iban: string;
   congesAcquis: string;
   congesPris: string;
@@ -76,6 +78,10 @@ function saisieInitiale(salarie: SalarieEnregistre | undefined, prochainMatricul
     congesEnCours: jours(salarie?.congesInitiaux?.enCours),
     congesBrutEnCours: salarie?.congesInitiaux?.brutEnCours
       ? ecrireMontant(salarie.congesInitiaux.brutEnCours)
+      : '',
+    indemniteFinContrat: salarie?.indemniteFinContrat ?? true,
+    congesBrutContrat: salarie?.congesInitiaux?.brutContrat
+      ? ecrireMontant(salarie.congesInitiaux.brutContrat)
       : '',
   };
 }
@@ -119,6 +125,7 @@ function Formulaire({
       brut: lireMontant(saisie.congesBrut || '0'),
       enCours: lireHeures(saisie.congesEnCours || '0'),
       brutEnCours: lireMontant(saisie.congesBrutEnCours || '0'),
+      brutContrat: lireMontant(saisie.congesBrutContrat || '0'),
     };
     if (Object.values(conges).some((valeur) => valeur === null)) {
       locales.conges = 'Vérifiez les nombres saisis pour les congés.';
@@ -145,6 +152,7 @@ function Formulaire({
       salaireBase: salaireBase!,
       tauxImpot,
       dispenseSante: saisie.dispenseSante,
+      indemniteFinContrat: saisie.indemniteFinContrat,
       iban: saisie.iban.trim() === '' ? null : saisie.iban,
       congesInitiaux: Object.values(conges).some(Boolean)
         ? (conges as NonNullable<Salarie['congesInitiaux']>)
@@ -362,6 +370,26 @@ function Formulaire({
           inputMode="decimal"
           aide="Facultatif, pour la même vérification."
         />
+        {saisie.contrat === 'cdd' && (
+          <>
+            <Champ
+              libelle="Brut versé depuis le début du contrat"
+              value={saisie.congesBrutContrat}
+              onChange={modifier('congesBrutContrat')}
+              unite="€"
+              inputMode="decimal"
+              aide="Avant votre première paie ici ; sert aux indemnités de fin de contrat."
+            />
+            <div className={ui.large}>
+              <Case
+                libelle="Indemnité de fin de contrat due (10 %)"
+                aide="Décochez pour un contrat saisonnier, un contrat aidé, ou si un CDI est proposé à la suite."
+                cochee={saisie.indemniteFinContrat}
+                onChange={modifier('indemniteFinContrat')}
+              />
+            </div>
+          </>
+        )}
       </Section>
 
       <Section
