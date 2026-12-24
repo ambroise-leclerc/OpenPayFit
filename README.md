@@ -15,17 +15,17 @@ jamais à saisir. Vos données restent chez vous : un seul processus, un seul fi
 Version 0.2 : refonte complète, recentrée sur la paie mensuelle
 ([ADR-0007](docs/adr/0007-perimetre-recentre-sur-la-paie.md)).
 
-| Fait                                                                | À venir                                                 |
-| ------------------------------------------------------------------- | ------------------------------------------------------- |
-| Compte, structure, fiches des salariés, mot de passe oublié         | Déclaration sociale nominative (DSN)                    |
-| Calcul de la paie du régime général, barème 2026                    | Barème 2027 définitif (taux Urssaf, réduction générale) |
-| Barème 2027 provisoire : plafond, net social nouvelle définition    | Nouvelle grille du taux neutre 2027                     |
-| Régularisation progressive des plafonds et de la réduction générale | Réduction générale sur le minimum de branche            |
-| Heures supplémentaires et complémentaires, avec leurs exonérations  | Maladie, indemnité de fin de contrat                    |
-| Congés payés : compteurs, indemnité au maintien ou au dixième       | Jours de fractionnement, congés en jours ouvrés         |
-| Prélèvement à la source (taux transmis ou taux neutre)              | Taxe sur les salaires                                   |
-| Bulletin PDF au modèle réglementaire, figé à la validation          | Remise électronique des bulletins aux salariés          |
-| Virements SEPA, écritures comptables, récapitulatif par courriel    | Plan de comptes paramétrable                            |
+| Fait                                                                       | À venir                                                 |
+| -------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Compte, structure, fiches des salariés, mot de passe oublié                | Déclaration sociale nominative (DSN)                    |
+| Calcul de la paie du régime général, barème 2026                           | Barème 2027 définitif (taux Urssaf, réduction générale) |
+| Barème 2027 provisoire : plafond, net social nouvelle définition           | Nouvelle grille du taux neutre 2027                     |
+| Régularisation progressive des plafonds et de la réduction générale        | Réduction générale sur le minimum de branche            |
+| Heures supplémentaires et complémentaires, avec leurs exonérations         | Maintien de salaire et indemnités journalières          |
+| Congés payés : compteurs, maladie, fractionnement, solde de fin de contrat | Caisses de congés, congés conventionnels                |
+| Prélèvement à la source (taux transmis ou taux neutre)                     | Taxe sur les salaires                                   |
+| Bulletin PDF au modèle réglementaire, figé à la validation                 | Remise électronique des bulletins aux salariés          |
+| Virements SEPA, écritures comptables, récapitulatif par courriel           | Plan de comptes paramétrable                            |
 
 La feuille de route est la liste des règles « prévues » des
 [spécifications](docs/specs/README.md) ; le sort des chantiers annoncés par la version 0.1 est
