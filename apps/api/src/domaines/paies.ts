@@ -33,6 +33,8 @@ import { genererVirements } from './virements';
 const VARIABLES_VIDES: Variables = {
   primes: [],
   heuresAbsence: 0,
+  heuresMaladie: 0,
+  heuresAssimilees: 0,
   remboursements: [],
   heuresMajorees: [],
   conges: [],
@@ -91,16 +93,23 @@ async function congesAnterieurs(
     .where('salarieId', '=', salarie.id)
     .where('periode', '<', periode)
     .orderBy('periode', 'desc')
-    .limit(1)
     .execute();
-  const compteurs = bulletins[0] && lireDocument(bulletins[0].document).paie.conges?.compteurs;
-  if (compteurs) return compteurs;
+  const paies = bulletins.map((bulletin) => lireDocument(bulletin.document).paie);
   const depart = salarie.congesInitiaux;
+  const compteurs = paies[0]?.conges?.compteurs;
+  if (compteurs) {
+    // Les bulletins antérieurs au suivi du contrat n'en portent pas le brut : on le reconstitue.
+    const brutContrat =
+      compteurs.brutContrat ??
+      (depart?.brutContrat ?? 0) + paies.reduce((somme, paie) => somme + paie.brut, 0);
+    return { ...compteurs, brutContrat };
+  }
   if (!depart) return undefined;
   return {
     reliquat: 0,
     precedente: { acquis: depart.acquis, pris: depart.pris, brut: depart.brut },
     enCours: { acquis: depart.enCours, pris: 0, brut: depart.brutEnCours },
+    brutContrat: depart.brutContrat,
   };
 }
 
@@ -112,6 +121,7 @@ function entreePaie(
   cumuls: Cumuls,
   conges: Conges | undefined,
 ): EntreePaie {
+  const { fin } = bornesPeriode(periode);
   const sante =
     salarie.dispenseSante ||
     structure.santePartSalariale === null ||
@@ -135,9 +145,24 @@ function entreePaie(
     salaireBase: salarie.salaireBase,
     primes: variables.primes,
     heuresAbsence: variables.heuresAbsence,
+    heuresMaladie: variables.heuresMaladie,
+    heuresAssimilees: variables.heuresAssimilees,
     heuresMajorees: variables.heuresMajorees,
     conges: variables.conges,
     congesAnterieurs: conges,
+    reglesConges: {
+      unite: structure.congesUnite,
+      moisDebutReference: structure.congesMoisReference,
+      fractionnement: structure.congesFractionnement === 1,
+    },
+    // La dernière paie du salarié solde ses congés (PAIE-CPA-011).
+    ...(salarie.dateSortie !== null &&
+      salarie.dateSortie <= fin && {
+        finDeContrat: {
+          cdd: salarie.contrat === 'cdd',
+          indemniteFinContrat: salarie.indemniteFinContrat,
+        },
+      }),
     remboursements: variables.remboursements,
     complementaireSante: sante,
     tauxImpot: salarie.tauxImpot,
@@ -434,7 +459,8 @@ export function routesPaies(bd: Base, messagerie: Messagerie): Router {
       .where('periode', '=', periode)
       .executeTakeFirst();
     if (validee) throw new ErreurHttp(409, 'Cette paie est validée : rouvrez-la pour la modifier.');
-    if (variables.heuresAbsence > salarie.heuresMensuelles) {
+    const absences = variables.heuresAbsence + variables.heuresMaladie + variables.heuresAssimilees;
+    if (absences > salarie.heuresMensuelles) {
       throw new ErreurHttp(400, 'Certaines informations sont à corriger.', {
         heuresAbsence: 'Plus d’heures d’absence que d’heures au contrat.',
       });

@@ -27,6 +27,7 @@ export function versSalarie(ligne: Selectable<TableSalarie>): SalarieEnregistre 
     salaireBase: ligne.salaireBase,
     tauxImpot: ligne.tauxImpot,
     dispenseSante: ligne.dispenseSante === 1,
+    indemniteFinContrat: ligne.indemniteFinContrat === 1,
     iban: ligne.iban,
     congesInitiaux: ligne.congesInitiaux
       ? (JSON.parse(ligne.congesInitiaux) as SalarieEnregistre['congesInitiaux'])
@@ -69,7 +70,8 @@ export function routesSalaries(bd: Base): Router {
 
   routes.post('/', async (req, res) => {
     const structure = await structureDe(bd, utilisateurDe(res));
-    const { dispenseSante, congesInitiaux, ...donnees } = contrats.salarie.parse(req.body);
+    const { dispenseSante, indemniteFinContrat, congesInitiaux, ...donnees } =
+      contrats.salarie.parse(req.body);
     await verifierMatricule(structure.id, donnees.matricule);
     const id = crypto.randomUUID();
     await bd
@@ -79,24 +81,31 @@ export function routesSalaries(bd: Base): Router {
         structureId: structure.id,
         creeLe: new Date().toISOString(),
         dispenseSante: dispenseSante ? 1 : 0,
+        indemniteFinContrat: indemniteFinContrat ? 1 : 0,
         congesInitiaux: congesInitiaux ? JSON.stringify(congesInitiaux) : null,
         ...donnees,
       })
       .execute();
-    res
-      .status(201)
-      .json({ id, dispenseSante, congesInitiaux, ...donnees } satisfies SalarieEnregistre);
+    res.status(201).json({
+      id,
+      dispenseSante,
+      indemniteFinContrat,
+      congesInitiaux,
+      ...donnees,
+    } satisfies SalarieEnregistre);
   });
 
   routes.put('/:id', async (req, res) => {
     const structure = await structureDe(bd, utilisateurDe(res));
-    const { dispenseSante, congesInitiaux, ...donnees } = contrats.salarie.parse(req.body);
+    const { dispenseSante, indemniteFinContrat, congesInitiaux, ...donnees } =
+      contrats.salarie.parse(req.body);
     await verifierMatricule(structure.id, donnees.matricule, req.params.id);
     const resultat = await bd
       .updateTable('salarie')
       .set({
         ...donnees,
         dispenseSante: dispenseSante ? 1 : 0,
+        indemniteFinContrat: indemniteFinContrat ? 1 : 0,
         congesInitiaux: congesInitiaux ? JSON.stringify(congesInitiaux) : null,
       })
       .where('id', '=', req.params.id)
@@ -106,6 +115,7 @@ export function routesSalaries(bd: Base): Router {
     res.json({
       id: req.params.id,
       dispenseSante,
+      indemniteFinContrat,
       congesInitiaux,
       ...donnees,
     } satisfies SalarieEnregistre);

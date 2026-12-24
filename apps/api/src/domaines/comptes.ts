@@ -33,6 +33,9 @@ export function versStructure(ligne: TableStructure): Structure & { id: string }
     tauxAtmp: ligne.tauxAtmp,
     assujettiTaxeApprentissage: ligne.assujettiTaxeApprentissage === 1,
     moinsDeVingtSalaries: ligne.moinsDeVingtSalaries === 1,
+    congesUnite: ligne.congesUnite,
+    congesMoisReference: ligne.congesMoisReference,
+    congesFractionnement: ligne.congesFractionnement === 1,
     tauxVersementMobilite: ligne.tauxVersementMobilite,
     complementaireSante:
       ligne.santePartSalariale === null || ligne.santePartPatronale === null
@@ -203,12 +206,18 @@ export function routesComptes(
   routes.put('/structure', exigerSession(bd), async (req, res) => {
     const donnees = contrats.structure.parse(req.body);
     const utilisateurId = utilisateurDe(res);
-    const { complementaireSante, assujettiTaxeApprentissage, moinsDeVingtSalaries, ...reste } =
-      donnees;
+    const {
+      complementaireSante,
+      assujettiTaxeApprentissage,
+      moinsDeVingtSalaries,
+      congesFractionnement,
+      ...reste
+    } = donnees;
     const valeurs = {
       ...reste,
       assujettiTaxeApprentissage: assujettiTaxeApprentissage ? 1 : 0,
       moinsDeVingtSalaries: moinsDeVingtSalaries ? 1 : 0,
+      congesFractionnement: congesFractionnement ? 1 : 0,
       santePartSalariale: complementaireSante?.partSalariale ?? null,
       santePartPatronale: complementaireSante?.partPatronale ?? null,
     };

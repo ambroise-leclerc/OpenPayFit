@@ -5,7 +5,7 @@ import type { LignePaie, Paie, Variables } from '@openpayfit/api/contrats';
 import { api, ErreurRequete, liens, telechargerVirements } from '../api';
 import { useDonnees } from '../donnees';
 import { ecrireHeures, ecrireMontant, joursOuvrables, lireHeures, lireMontant } from '../format';
-import { Bouton, Carte, Champ, Chargement, Message, ui } from '../ui/ui';
+import { Bouton, Carte, Case, Champ, Chargement, Message, ui } from '../ui/ui';
 import styles from './PaieMois.module.css';
 
 const total = (lignes: LignePaie[], valeur: (ligne: LignePaie) => number) =>
@@ -40,6 +40,10 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
   );
   const [prime, definirPrime] = useState(ecrireMontant(variables.primes[0]?.montant ?? 0));
   const [absence, definirAbsence] = useState(ecrireHeures(variables.heuresAbsence));
+  const [maladie, definirMaladie] = useState(ecrireHeures(variables.heuresMaladie));
+  const [assimilee, definirAssimilee] = useState(ecrireHeures(variables.heuresAssimilees));
+  const [primeAnnuelle, definirPrimeAnnuelle] = useState(variables.primes[0]?.horsConges ?? false);
+  const ouvres = ligne.paie.conges?.unite === 'ouvres';
   const [libelleFrais, definirLibelleFrais] = useState(
     variables.remboursements[0]?.libelle ?? 'Frais de transports',
   );
@@ -59,7 +63,9 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
   const dater = (debut: string, fin: string) => {
     definirCongeDebut(debut);
     definirCongeFin(fin);
-    if (debut && fin && fin >= debut) definirCongeJours(String(joursOuvrables(debut, fin)));
+    if (debut && fin && fin >= debut) {
+      definirCongeJours(String(joursOuvrables(debut, fin, ouvres)));
+    }
   };
   const [champs, definirChamps] = useState<Record<string, string>>({});
   const [erreur, definirErreur] = useState<string | null>(null);
@@ -68,6 +74,8 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
   async function enregistrer() {
     const avecConge = congeDebut !== '' || congeFin !== '';
     const joursConge = lireHeures(congeJours || '0');
+    const heuresMaladie = lireHeures(maladie || '0');
+    const heuresAssimilees = lireHeures(assimilee || '0');
     const majorees1 = lireHeures(heures1 || '0');
     const majorees2 = lireHeures(heures2 || '0');
     const montantPrime = lireMontant(prime || '0');
@@ -81,6 +89,8 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
       locales.conge = 'Indiquez le premier et le dernier jour du congé.';
     }
     if (avecConge && !joursConge) locales.congeJours = 'Indiquez le nombre de jours décomptés.';
+    if (heuresMaladie === null) locales.heuresMaladie = 'Nombre d’heures invalide.';
+    if (heuresAssimilees === null) locales.heuresAssimilees = 'Nombre d’heures invalide.';
     if (majorees1 === null) locales.heures1 = 'Nombre d’heures invalide.';
     if (majorees2 === null) locales.heures2 = 'Nombre d’heures invalide.';
     definirChamps(locales);
@@ -89,9 +99,18 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
 
     const nouvelles: Variables = {
       primes: montantPrime
-        ? [{ libelle: libellePrime, montant: montantPrime }, ...variables.primes.slice(1)]
+        ? [
+            {
+              libelle: libellePrime,
+              montant: montantPrime,
+              ...(primeAnnuelle && { horsConges: true }),
+            },
+            ...variables.primes.slice(1),
+          ]
         : [],
       heuresAbsence: heuresAbsence!,
+      heuresMaladie: heuresMaladie!,
+      heuresAssimilees: heuresAssimilees!,
       remboursements: montantFrais
         ? [{ libelle: libelleFrais, montant: montantFrais }, ...variables.remboursements.slice(1)]
         : [],
@@ -134,6 +153,32 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
           inputMode="decimal"
           aide="Brut, soumis à cotisations."
         />
+        <div className={ui.large}>
+          <Case
+            libelle="Prime annuelle qui couvre aussi les congés"
+            aide="Treizième mois, prime de fin d’année : elle ne compte pas dans l’indemnité de congés."
+            cochee={primeAnnuelle}
+            onChange={definirPrimeAnnuelle}
+          />
+        </div>
+        <Champ
+          libelle="Arrêt maladie"
+          value={maladie}
+          onChange={definirMaladie}
+          erreur={champs.heuresMaladie}
+          unite="h"
+          inputMode="decimal"
+          aide="Heures retenues sur le salaire ; le salarié acquiert 2 jours de congés par mois d’arrêt."
+        />
+        <Champ
+          libelle="Accident du travail, maternité"
+          value={assimilee}
+          onChange={definirAssimilee}
+          erreur={champs.heuresAssimilees}
+          unite="h"
+          inputMode="decimal"
+          aide="Et paternité, adoption : heures retenues, sans effet sur les congés."
+        />
         <Champ
           libelle="Absence non rémunérée"
           value={absence}
@@ -175,7 +220,7 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
           value={congeDebut}
           onChange={(valeur) => dater(valeur, congeFin)}
           erreur={champs.conge ?? champs['conges.0.debut']}
-          aide={`À prendre : ${ecrireHeures(joursAPrendre(ligne))} j ouvrables.`}
+          aide={`À prendre : ${ecrireHeures(joursAPrendre(ligne))} j ${ouvres ? 'ouvrés' : 'ouvrables'}.`}
         />
         <Champ
           libelle="au (dernier jour d’absence)"
@@ -185,13 +230,13 @@ function Ajustement({ periode, ligne, onEnregistre, onAnnule }: PropsAjustement)
           erreur={champs['conges.0.fin']}
         />
         <Champ
-          libelle="Jours ouvrables décomptés"
+          libelle={`Jours ${ouvres ? 'ouvrés' : 'ouvrables'} décomptés`}
           value={congeJours}
           onChange={definirCongeJours}
           erreur={champs.congeJours ?? champs['conges.0.jours']}
           unite="j"
           inputMode="decimal"
-          aide="Du lundi au samedi ; retirez les jours fériés chômés."
+          aide={`Du lundi au ${ouvres ? 'vendredi' : 'samedi'} ; retirez les jours fériés chômés.`}
         />
         <Champ
           libelle="Intitulé du remboursement"

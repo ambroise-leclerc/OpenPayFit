@@ -18,6 +18,9 @@ const STRUCTURE: Structure = {
   tauxAtmp: 1_200,
   assujettiTaxeApprentissage: true,
   moinsDeVingtSalaries: false,
+  congesUnite: 'ouvrables',
+  congesMoisReference: 6,
+  congesFractionnement: true,
   tauxVersementMobilite: 0,
   complementaireSante: null,
   iban: 'FR76 3000 6000 0112 3456 7890 189',
@@ -41,6 +44,7 @@ const SALARIE: Salarie = {
   salaireBase: 230_000,
   tauxImpot: 3_500,
   dispenseSante: false,
+  indemniteFinContrat: true,
   iban: 'FR14 2004 1010 0505 0001 3M02 606',
   congesInitiaux: null,
 };
@@ -712,5 +716,63 @@ describe('congés payés', () => {
       .send({ ...conge, conges: [{ debut: '2026-01-10', fin: '2026-01-05', jours: 600 }] })
       .expect(400);
     expect(refus.body.champs['conges.0.fin']).toMatch(/précéder/);
+  });
+});
+
+describe('congés payés : fin de contrat et règles de la structure', () => {
+  it('PAIE-CPA-014 : la dernière paie d’un contrat à durée déterminée solde les congés et verse les 10 % de fin de contrat', async () => {
+    const agent = await inscrire();
+    await agent.put('/api/structure').send(STRUCTURE).expect(200);
+    await agent
+      .post('/api/salaries')
+      .send({ ...SALARIE, contrat: 'cdd', dateEntree: '2026-01-01', dateSortie: '2026-03-31' })
+      .expect(201);
+    for (const [periode, jour] of [
+      ['2026-01', '2026-01-30'],
+      ['2026-02', '2026-02-27'],
+    ]) {
+      const avant = (await agent.get(`/api/paies/${periode}`).expect(200)).body as Paie;
+      expect(avant.lignes[0]!.paie.conges!.solde).toBeUndefined();
+      await agent.post(`/api/paies/${periode}/validation`).send({ datePaiement: jour }).expect(201);
+    }
+    const mars = (await agent.get('/api/paies/2026-03').expect(200)).body as Paie;
+    // Trois mois à 2 300 € : 690 € de fin de contrat ; congés : (6 900 € + 690 €) / 10 = 759 €.
+    expect(mars.lignes[0]!.paie.conges!.solde).toEqual({
+      jours: 800,
+      indemniteCompensatrice: 75_900,
+      indemniteFinContrat: 69_000,
+    });
+    expect(mars.lignes[0]!.paie.brut).toBe(230_000 + 69_000 + 75_900);
+  });
+
+  it('STR-005 : la structure choisit l’unité de décompte, le début de la période de référence et le fractionnement', async () => {
+    const { agent, salarieId } = await preparer();
+    const moi = await agent.get('/api/moi').expect(200);
+    expect(moi.body.structure).toMatchObject({
+      congesUnite: 'ouvrables',
+      congesMoisReference: 6,
+      congesFractionnement: true,
+    });
+    await agent
+      .put('/api/structure')
+      .send({ ...STRUCTURE, congesUnite: 'ouvres', congesMoisReference: 1 })
+      .expect(200);
+    const paie = (await agent.get('/api/paies/2026-01').expect(200)).body as Paie;
+    expect(paie.lignes[0]!.paie.conges).toMatchObject({ unite: 'ouvres' });
+    expect(paie.lignes[0]!.paie.conges!.compteurs.enCours.acquis).toBe(208);
+    await agent
+      .put('/api/structure')
+      .send({ ...STRUCTURE, congesMoisReference: 13 })
+      .expect(400);
+    // Les absences de tous motifs ne peuvent pas dépasser les heures du contrat.
+    await agent
+      .put(`/api/paies/2026-01/salaries/${salarieId}`)
+      .send({
+        primes: [],
+        remboursements: [],
+        heuresAbsence: 10_000,
+        heuresMaladie: 10_000,
+      })
+      .expect(400);
   });
 });

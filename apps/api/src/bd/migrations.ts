@@ -121,4 +121,14 @@ export const MIGRATIONS: ReadonlyArray<{ nom: string; sql: string }> = [
       ALTER TABLE salarie ADD COLUMN conges_initiaux TEXT;
     `,
   },
+  {
+    nom: '0006_regles_de_conges',
+    sql: `
+      ALTER TABLE structure ADD COLUMN conges_unite TEXT NOT NULL DEFAULT 'ouvrables'
+        CHECK (conges_unite IN ('ouvrables', 'ouvres'));
+      ALTER TABLE structure ADD COLUMN conges_mois_reference INTEGER NOT NULL DEFAULT 6;
+      ALTER TABLE structure ADD COLUMN conges_fractionnement INTEGER NOT NULL DEFAULT 1;
+      ALTER TABLE salarie ADD COLUMN indemnite_fin_contrat INTEGER NOT NULL DEFAULT 1;
+    `,
+  },
 ];
