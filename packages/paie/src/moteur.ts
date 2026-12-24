@@ -1,6 +1,13 @@
 import { baremePour } from './baremes';
-import { acquerirConges, CONGES_VIDES, indemniserConges, ouvrirPeriode } from './conges';
-import type { IndemniteConges } from './conges';
+import {
+  acquerirConges,
+  CONGES_VIDES,
+  indemniserConges,
+  ouvrirPeriode,
+  REGLES_LEGALES,
+  solderConges,
+} from './conges';
+import type { IndemniteConges, SoldeFinContrat } from './conges';
 import { ErreurPaie } from './erreurs';
 import type { Bareme } from './baremes/types';
 import { appliquerTaux, arrondir, borner, proratiser } from './montants';
@@ -103,6 +110,13 @@ function cotisation(
   };
 }
 
+const LIBELLE_MALADIE = 'Absence pour maladie';
+const LIBELLE_ASSIMILEE = 'Absence pour accident du travail, maternité ou assimilée';
+
+/** Heures du mois qui ne sont pas payées par l'employeur, tous motifs confondus. */
+const heuresNonPayees = (entree: EntreePaie) =>
+  entree.heuresAbsence + (entree.heuresMaladie ?? 0) + (entree.heuresAssimilees ?? 0);
+
 function calculerRemuneration(
   entree: EntreePaie,
   indemnites: IndemniteConges[],
@@ -115,12 +129,18 @@ function calculerRemuneration(
       montant: entree.salaireBase,
     },
   ];
-  if (entree.heuresAbsence > 0) {
+  const absences: Array<[string, number]> = [
+    ['Absence non rémunérée', entree.heuresAbsence],
+    [LIBELLE_MALADIE, entree.heuresMaladie ?? 0],
+    [LIBELLE_ASSIMILEE, entree.heuresAssimilees ?? 0],
+  ];
+  for (const [libelle, heures] of absences) {
+    if (heures <= 0) continue;
     lignes.push({
-      libelle: 'Absence non rémunérée',
-      quantite: entree.heuresAbsence,
+      libelle,
+      quantite: heures,
       tauxHoraire: lignes[0]!.tauxHoraire,
-      montant: -proratiser(entree.salaireBase, entree.heuresAbsence, entree.heuresMensuelles),
+      montant: -proratiser(entree.salaireBase, heures, entree.heuresMensuelles),
     });
   }
   const tempsPartiel = entree.heuresMensuelles < baremePour(entree.periode).dureeLegaleMensuelle;
@@ -170,7 +190,12 @@ function calculerRemuneration(
 function verifier(entree: EntreePaie): void {
   if (entree.heuresMensuelles <= 0) throw new ErreurPaie('La durée mensuelle doit être positive.');
   if (entree.salaireBase < 0) throw new ErreurPaie('Le salaire de base ne peut pas être négatif.');
-  if (entree.heuresAbsence < 0 || entree.heuresAbsence > entree.heuresMensuelles) {
+  if (
+    entree.heuresAbsence < 0 ||
+    (entree.heuresMaladie ?? 0) < 0 ||
+    (entree.heuresAssimilees ?? 0) < 0 ||
+    heuresNonPayees(entree) > entree.heuresMensuelles
+  ) {
     throw new ErreurPaie(
       'Les heures d’absence doivent être comprises entre 0 et la durée mensuelle.',
     );
@@ -486,17 +511,52 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
   const bareme = baremePour(entree.periode);
   const avant = entree.cumulsAnterieurs;
 
-  const congesOuverts = ouvrirPeriode(
+  const regles = entree.reglesConges ?? REGLES_LEGALES;
+  const anterieurs = entree.congesAnterieurs ?? CONGES_VIDES;
+  const ouverture = ouvrirPeriode(bareme, regles, entree.periode, anterieurs);
+  const prises = indemniserConges(
     bareme,
-    entree.periode,
-    entree.congesAnterieurs ?? CONGES_VIDES,
+    regles,
+    entree.salaireBase,
+    ouverture.conges,
+    entree.conges ?? [],
   );
-  const prises = indemniserConges(bareme, entree.salaireBase, congesOuverts, entree.conges ?? []);
   const remuneration = calculerRemuneration(entree, prises.indemnites);
+  const heuresRemunerees = entree.heuresMensuelles - heuresNonPayees(entree);
+
+  // Droits du mois, avant un éventuel solde de fin de contrat.
+  const brutCourant = somme(remuneration.map((ligne) => ligne.montant));
+  const retenue = (libelle: string) =>
+    0 - (remuneration.find((ligne) => ligne.libelle === libelle)?.montant ?? 0);
+  let compteurs = acquerirConges(bareme, regles, prises.conges, {
+    heuresContrat: entree.heuresMensuelles,
+    heuresMaladie: entree.heuresMaladie ?? 0,
+    // Un mois fait seulement d'absence non rémunérée n'ouvre pas de droit.
+    sansTravail:
+      heuresRemunerees + (entree.heuresMaladie ?? 0) + (entree.heuresAssimilees ?? 0) === 0,
+    brut:
+      brutCourant -
+      somme(entree.primes.filter((prime) => prime.horsConges).map((prime) => prime.montant)),
+    retenueMaladie: retenue(LIBELLE_MALADIE),
+    retenueAssimilee: retenue(LIBELLE_ASSIMILEE),
+    brutContrat: brutCourant,
+  });
+  let solde: SoldeFinContrat | undefined;
+  if (entree.finDeContrat) {
+    const fin = solderConges(bareme, regles, entree.salaireBase, compteurs, entree.finDeContrat);
+    compteurs = fin.conges;
+    solde = fin.solde;
+    const ajouter = (libelle: string, montant: Centimes) =>
+      montant > 0 && remuneration.push({ libelle, quantite: null, tauxHoraire: null, montant });
+    ajouter('Indemnité de fin de contrat', solde.indemniteFinContrat);
+    ajouter(
+      `Indemnité compensatrice de congés payés (${solde.jours / 100} j)`,
+      solde.indemniteCompensatrice,
+    );
+  }
   const brut = somme(remuneration.map((ligne) => ligne.montant));
   if (brut < 0) throw new ErreurPaie('La rémunération brute du mois ne peut pas être négative.');
 
-  const heuresRemunerees = entree.heuresMensuelles - entree.heuresAbsence;
   const duree = bareme.dureeLegaleMensuelle;
   const heuresMajorees = somme((entree.heuresMajorees ?? []).map((ligne) => ligne.heures));
   const remunerationHeures = somme(
@@ -576,14 +636,20 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
   apres.impot = avant.impot + montantImpot;
   apres.netExonere = (avant.netExonere ?? 0) + netExonere;
 
-  // Un mois sans aucune heure payée n'ouvre pas de droit ; sinon le mois compte en entier.
-  const compteurs = acquerirConges(bareme, prises.conges, brut, heuresRemunerees > 0);
-
   const avertissements: string[] = [];
-  const anterieurs = entree.congesAnterieurs ?? CONGES_VIDES;
-  if (congesOuverts.reliquat > anterieurs.reliquat) {
+  if (ouverture.reportes > 0) {
     avertissements.push(
-      `${(congesOuverts.reliquat - anterieurs.reliquat) / 100} jour(s) de congés de la période close n’ont pas été pris : ils sont reportés. Vérifiez que ce report est bien convenu avec le salarié.`,
+      `${ouverture.reportes / 100} jour(s) de congés de la période close n’ont pas été pris : ils sont reportés. Vérifiez que ce report est bien convenu avec le salarié.`,
+    );
+  }
+  if (ouverture.fractionnement > 0) {
+    avertissements.push(
+      `${ouverture.fractionnement / 100} jour(s) de fractionnement attribué(s) : une partie du congé principal reste à prendre hors de la période du 1er mai au 31 octobre.`,
+    );
+  }
+  if ((entree.heuresMaladie ?? 0) > 0 || (entree.heuresAssimilees ?? 0) > 0) {
+    avertissements.push(
+      'L’absence est retenue sans maintien de salaire ni indemnités journalières : ajoutez en prime ce que votre convention ou la loi vous impose de maintenir.',
     );
   }
   if (entree.heuresAbsence > 0 && heuresRemunerees > 0) {
@@ -660,7 +726,12 @@ export function calculerPaie(entree: EntreePaie): ResultatPaie {
     }),
     totalVerseEmployeur: brut + totalPatronal - allegements + totalRemboursements,
     cumuls: apres,
-    conges: { compteurs, indemnites: prises.indemnites },
+    conges: {
+      compteurs,
+      indemnites: prises.indemnites,
+      unite: regles.unite,
+      ...(solde && { solde }),
+    },
     avertissements,
   };
 }

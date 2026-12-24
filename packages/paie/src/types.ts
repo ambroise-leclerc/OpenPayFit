@@ -1,5 +1,5 @@
 import type { Centimes, CentiHeures, Taux } from './montants';
-import type { Conges, IndemniteConges, PriseConges } from './conges';
+import type { Conges, IndemniteConges, PriseConges, ReglesConges, SoldeFinContrat } from './conges';
 import type { Periode } from './periode';
 
 export type TrancheEffectif = 'moins_11' | 'de_11_a_49' | '50_et_plus';
@@ -31,6 +31,11 @@ export interface HeuresMajorees {
 export interface LigneLibre {
   libelle: string;
   montant: Centimes;
+  /**
+   * Pour une prime : vrai si elle couvre l'année, congés compris (treizième mois, prime de fin
+   * d'année) ; elle reste alors hors de l'assiette de l'indemnité de congés.
+   */
+  horsConges?: boolean;
 }
 
 export interface ComplementaireSante {
@@ -79,12 +84,20 @@ export interface EntreePaie {
   primes: LigneLibre[];
   /** Heures d'absence non rémunérées sur le mois. */
   heuresAbsence: CentiHeures;
+  /** Heures d'arrêt pour maladie ou accident non professionnels, retenues sur le salaire. */
+  heuresMaladie?: CentiHeures;
+  /** Heures d'absence assimilée à du travail pour les congés (accident du travail, maternité…), retenues sur le salaire. */
+  heuresAssimilees?: CentiHeures;
   /** Heures supplémentaires ou complémentaires du mois, par taux de majoration. */
   heuresMajorees?: HeuresMajorees[];
   /** Congés payés pris sur le mois. */
   conges?: PriseConges[];
   /** Compteurs de congés à la fin du mois précédent ; absents pour un premier bulletin. */
   congesAnterieurs?: Conges;
+  /** Règles de décompte de la structure ; celles du code du travail à défaut. */
+  reglesConges?: ReglesConges;
+  /** Renseigné sur la dernière paie du salarié : solde des congés et indemnité de fin de contrat. */
+  finDeContrat?: { cdd: boolean; indemniteFinContrat: boolean };
   /** Sommes non soumises ajoutées au net (remboursement de frais, de transport…). */
   remboursements: LigneLibre[];
   complementaireSante: ComplementaireSante | null;
@@ -183,6 +196,12 @@ export interface ResultatPaie {
   totalVerseEmployeur: Centimes;
   cumuls: Cumuls;
   /** Compteurs de congés en fin de mois et indemnités du mois ; absent des bulletins plus anciens. */
-  conges?: { compteurs: Conges; indemnites: IndemniteConges[] };
+  conges?: {
+    compteurs: Conges;
+    indemnites: IndemniteConges[];
+    solde?: SoldeFinContrat;
+    /** Unité de décompte appliquée ; absente des premiers bulletins, alors en jours ouvrables. */
+    unite?: ReglesConges['unite'];
+  };
   avertissements: string[];
 }

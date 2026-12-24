@@ -1,6 +1,22 @@
 import type { Centimes, CentiHeures, Taux } from '../montants';
 import type { Periode } from '../periode';
 
+/** Paramètres des congés dans une unité de décompte. */
+export interface UniteConges {
+  acquisitionMensuelle: number;
+  /** Acquisition d'un mois entier d'arrêt maladie non professionnel. */
+  acquisitionMaladie: number;
+  plafondAnnuel: number;
+  /** Plafond des jours acquis pendant la maladie, par période de référence. */
+  plafondMaladie: number;
+  /** Nombre moyen de jours d'un mois, pour valoriser un jour de congé au maintien. */
+  joursParMois: number;
+  /** Durée du congé principal, hors cinquième semaine. */
+  congePrincipal: number;
+  /** Jours supplémentaires selon les jours du congé principal pris hors période légale. */
+  fractionnement: ReadonlyArray<{ aPartirDe: number; jours: number }>;
+}
+
 interface Parts {
   salarie: Taux;
   employeur: Taux;
@@ -75,16 +91,17 @@ export interface Bareme {
     plafondExonerationBrut: Centimes;
   };
 
-  /** Congés payés : jours ouvrables en centièmes de jour (C. trav. L. 3141-3 et suivants). */
+  /** Congés payés, en centièmes de jour (C. trav. L. 3141-3 et suivants). */
   conges: {
-    acquisitionMensuelle: number;
-    plafondAnnuel: number;
-    /** Nombre moyen de jours ouvrables d'un mois, pour valoriser un jour de congé au maintien. */
-    joursOuvrablesParMois: number;
+    ouvrables: UniteConges;
+    ouvres: UniteConges;
     /** Part de la rémunération de référence due au titre de la règle du dixième. */
     dixieme: Taux;
-    /** Mois où s'ouvre la période de référence (juin, à défaut d'accord). */
-    moisDebutReference: number;
+    /** Part du salaire d'un arrêt maladie reconstituée dans l'assiette du dixième. */
+    reconstitutionMaladie: Taux;
+    fractionnement: { moisAttribution: number };
+    /** Indemnité de fin de contrat à durée déterminée, en part de la rémunération totale. */
+    indemniteFinContrat: Taux;
   };
 
   /**

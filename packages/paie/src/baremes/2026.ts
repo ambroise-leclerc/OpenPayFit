@@ -85,11 +85,36 @@ export const BAREME_2026_01: Bareme = {
   },
 
   conges: {
-    acquisitionMensuelle: 250,
-    plafondAnnuel: 3_000,
-    joursOuvrablesParMois: 26,
+    ouvrables: {
+      acquisitionMensuelle: 250,
+      acquisitionMaladie: 200,
+      plafondAnnuel: 3_000,
+      plafondMaladie: 2_400,
+      // 6 jours × 52 semaines / 12 mois
+      joursParMois: 2_600,
+      congePrincipal: 2_400,
+      fractionnement: [
+        { aPartirDe: 600, jours: 200 },
+        { aPartirDe: 300, jours: 100 },
+      ],
+    },
+    // Équivalents en jours ouvrés : cinq sixièmes des valeurs en jours ouvrables.
+    ouvres: {
+      acquisitionMensuelle: 208,
+      acquisitionMaladie: 167,
+      plafondAnnuel: 2_500,
+      plafondMaladie: 2_000,
+      joursParMois: 2_167,
+      congePrincipal: 2_000,
+      fractionnement: [
+        { aPartirDe: 500, jours: 200 },
+        { aPartirDe: 250, jours: 100 },
+      ],
+    },
     dixieme: 10_000,
-    moisDebutReference: 6,
+    reconstitutionMaladie: 80_000,
+    fractionnement: { moisAttribution: 11 },
+    indemniteFinContrat: 10_000,
   },
 
   tauxNeutre: grille([
